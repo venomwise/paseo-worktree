@@ -92,6 +92,12 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const [fetchRemote, setFetchRemote] = useState(true);
   const seeded = useRef(false);
 
+  const themedInputStyle = {
+    ...inputStyle,
+    borderColor: colors.border,
+    backgroundColor: colors.surface1,
+    color: colors.foreground,
+  } as const;
   const favorites = settings.status === "ready" ? settings.values.parentDirectories : [];
   const enabled = parentDirectory.trim() !== "";
   const parentValid = isAbsolutePathLike(parentDirectory);
@@ -182,14 +188,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
           autoCapitalize="none"
           autoCorrect={false}
           placeholderTextColor={colors.foregroundMuted}
-          style={{
-            ...inputStyle,
-            flexGrow: 3,
-            flexBasis: 200,
-            borderColor: colors.border,
-            backgroundColor: colors.surface1,
-            color: colors.foreground,
-          }}
+          style={{ ...themedInputStyle, flexGrow: 3, flexBasis: 200 }}
         />
         {enabled ? (
           <TextInput
@@ -198,7 +197,8 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
             placeholder="新分支，如 feature/user-auth"
             autoCapitalize="none"
             autoCorrect={false}
-            style={{ ...inputStyle, flexGrow: 2, flexBasis: 170 }}
+            placeholderTextColor={colors.foregroundMuted}
+            style={{ ...themedInputStyle, flexGrow: 2, flexBasis: 170 }}
           />
         ) : null}
       </View>
