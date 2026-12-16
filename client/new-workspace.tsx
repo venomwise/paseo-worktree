@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { useNewWorkspace, useSettings } from "@getpaseo/plugin/client";
+import { useNewWorkspace, useSettings, type PluginNewWorkspaceItemProps } from "@getpaseo/plugin/client";
 import { TextInput } from "@getpaseo/plugin/client/ui";
 import { METADATA_KEY, worktreeSettings } from "../shared/intent.ts";
 import {
@@ -18,25 +18,30 @@ import {
 // default-directory chip (or clearing the parent input) means the native
 // flow, choosing a favorite or typing a parent path means specified mode.
 // Fetching before creation follows the skill semantics and the plugin
-// settings, so it has no per-creation switch either.
+// settings, so it has no per-creation switch either. All colors come from
+// the host theme (props.theme.colors) so the fields follow the user's
+// Paseo theme; no fontFamily is set, so text uses the host's font.
 
 const inputStyle = {
   borderWidth: 1,
-  borderColor: "#88888844",
   borderRadius: 8,
   paddingHorizontal: 10,
   paddingVertical: 6,
   fontSize: 13,
 } as const;
 
+type ThemeColors = PluginNewWorkspaceItemProps["theme"]["colors"];
+
 function Chip({
   label,
   selected,
   onPress,
+  colors,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
+  colors: ThemeColors;
 }) {
   return (
     <Pressable
@@ -45,15 +50,17 @@ function Chip({
       onPress={onPress}
       style={{
         borderWidth: 1,
-        borderColor: selected ? "#4c9aff66" : "#88888844",
+        borderColor: selected ? colors.accent : colors.border,
         borderRadius: 999,
         paddingHorizontal: 9,
         paddingVertical: 4,
-        backgroundColor: selected ? "#4c9aff1a" : "transparent",
-        opacity: selected ? 1 : 0.75,
+        backgroundColor: selected ? colors.surface2 : colors.surface1,
       }}
     >
-      <Text selectable style={{ fontSize: 12 }}>
+      <Text
+        selectable
+        style={{ fontSize: 12, color: selected ? colors.foreground : colors.foregroundMuted }}
+      >
         {selected ? "✓ " : ""}
         {label}
       </Text>
@@ -61,7 +68,22 @@ function Chip({
   );
 }
 
-export function VenomWorktreeField() {
+const FALLBACK_COLORS: ThemeColors = {
+  surface0: "#1c1c1e",
+  surface1: "#2c2c2e",
+  surface2: "#3a3a3c",
+  border: "#48484a",
+  foreground: "#f2f2f7",
+  foregroundMuted: "#aeaeb2",
+  accent: "#0a84ff",
+  accentForeground: "#ffffff",
+  statusSuccess: "#30d158",
+  statusWarning: "#ffd60a",
+  statusDanger: "#ff453a",
+};
+
+export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
+  const colors = props.theme?.colors ?? FALLBACK_COLORS;
   const newWorkspace = useNewWorkspace();
   const settings = useSettings(worktreeSettings);
   const [parentDirectory, setParentDirectory] = useState("");
@@ -139,7 +161,7 @@ export function VenomWorktreeField() {
   return (
     <View style={{ gap: 6, paddingVertical: 4 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <Chip label="默认目录" selected={!enabled} onPress={() => setParentDirectory("")} />
+        <Chip label="默认目录" selected={!enabled} onPress={() => setParentDirectory("")} colors={colors} />
         {favorites.map((path) => (
           <Chip
             key={path}
@@ -149,6 +171,7 @@ export function VenomWorktreeField() {
               setParentDirectory(path);
               void rememberParent(path);
             }}
+            colors={colors}
           />
         ))}
         <TextInput
@@ -158,7 +181,15 @@ export function VenomWorktreeField() {
           placeholder="父目录，如 D:\\worktrees"
           autoCapitalize="none"
           autoCorrect={false}
-          style={{ ...inputStyle, flexGrow: 3, flexBasis: 200 }}
+          placeholderTextColor={colors.foregroundMuted}
+          style={{
+            ...inputStyle,
+            flexGrow: 3,
+            flexBasis: 200,
+            borderColor: colors.border,
+            backgroundColor: colors.surface1,
+            color: colors.foreground,
+          }}
         />
         {enabled ? (
           <TextInput
@@ -172,12 +203,12 @@ export function VenomWorktreeField() {
         ) : null}
       </View>
       {enabled && !parentValid ? (
-        <Text style={{ fontSize: 12, color: "#e5534b" }}>
+        <Text style={{ fontSize: 12, color: colors.statusDanger }}>
           父目录必须是绝对路径，如 D:\worktrees
         </Text>
       ) : null}
       {enabled ? (
-        <Text selectable style={{ fontSize: 12, opacity: 0.65 }}>
+        <Text selectable style={{ fontSize: 12, color: colors.foregroundMuted }}>
           源分支 {baseLabel}
           {preview
             ? ` · 目标 ${preview} · 新分支不 track 源分支`
