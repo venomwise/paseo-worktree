@@ -13,8 +13,12 @@ import {
 // The host Toggle/Combobox controls render as chevron rows in the New
 // workspace setup with no visible state, and a Combobox with no favorites
 // opens an empty list, so there is nothing to select and no obvious place
-// to type a path. These fields therefore use plain pressable rows and text
-// inputs owned by the plugin.
+// to type a path. These fields therefore use plain chips and text inputs
+// owned by the plugin. There is no separate enable switch: choosing the
+// default-directory chip (or clearing the parent input) means the native
+// flow, choosing a favorite or typing a parent path means specified mode.
+// Fetching before creation follows the skill semantics and the plugin
+// settings, so it has no per-creation switch either.
 
 const inputStyle = {
   borderWidth: 1,
@@ -25,50 +29,34 @@ const inputStyle = {
   fontSize: 13,
 } as const;
 
-function CheckPill({
+function Chip({
   label,
-  value,
-  onChange,
+  selected,
+  onPress,
 }: {
   label: string;
-  value: boolean;
-  onChange: (value: boolean) => void;
+  selected: boolean;
+  onPress: () => void;
 }) {
   return (
     <Pressable
-      accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
-      onPress={() => onChange(!value)}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
       style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
         borderWidth: 1,
-        borderColor: value ? "#4c9aff66" : "#88888844",
+        borderColor: selected ? "#4c9aff66" : "#88888844",
         borderRadius: 999,
         paddingHorizontal: 9,
         paddingVertical: 4,
-        backgroundColor: value ? "#4c9aff1a" : "transparent",
-        opacity: value ? 1 : 0.65,
+        backgroundColor: selected ? "#4c9aff1a" : "transparent",
+        opacity: selected ? 1 : 0.75,
       }}
     >
-      <View
-        style={{
-          width: 14,
-          height: 14,
-          borderRadius: 4,
-          borderWidth: 1,
-          borderColor: value ? "#4c9aff" : "#88888888",
-          backgroundColor: value ? "#4c9aff" : "transparent",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {value ? (
-          <Text style={{ color: "#ffffff", fontSize: 10, lineHeight: 12 }}>✓</Text>
-        ) : null}
-      </View>
-      <Text style={{ fontSize: 13 }}>{label}</Text>
+      <Text selectable style={{ fontSize: 12 }}>
+        {selected ? "✓ " : ""}
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -76,7 +64,6 @@ function CheckPill({
 export function VenomWorktreeField() {
   const newWorkspace = useNewWorkspace();
   const settings = useSettings(worktreeSettings);
-  const [enabled, setEnabled] = useState(true);
   const [parentDirectory, setParentDirectory] = useState("");
   const [newBranch, setNewBranch] = useState("");
   const [folderTemplate, setFolderTemplate] = useState(DEFAULT_FOLDER_TEMPLATE);
@@ -84,6 +71,8 @@ export function VenomWorktreeField() {
   const seeded = useRef(false);
 
   const favorites = settings.status === "ready" ? settings.values.parentDirectories : [];
+  const enabled = parentDirectory.trim() !== "";
+  const parentValid = isAbsolutePathLike(parentDirectory);
 
   useEffect(() => {
     if (seeded.current || settings.status !== "ready") return;
@@ -93,10 +82,8 @@ export function VenomWorktreeField() {
     setFetchRemote(settings.values.fetchRemote);
   }, [settings]);
 
-  const parentValid = isAbsolutePathLike(parentDirectory);
-
   const preview = useMemo(() => {
-    if (!enabled || !parentDirectory.trim() || !newBranch.trim()) return null;
+    if (!enabled || !newBranch.trim()) return null;
     try {
       const repoName = newWorkspace.project?.name || "repo";
       const folder = folderNameFromTemplate(folderTemplate, repoName, newBranch);
@@ -120,6 +107,8 @@ export function VenomWorktreeField() {
     if (enabled) {
       void newWorkspace.setIsolation("worktree").catch(() => undefined);
       void newWorkspace.setBranch(newBranch.trim() || null).catch(() => undefined);
+    } else {
+      void newWorkspace.setBranch(null).catch(() => undefined);
     }
     // newWorkspace commands act on current screen state; local fields are the source here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -149,68 +138,51 @@ export function VenomWorktreeField() {
 
   return (
     <View style={{ gap: 6, paddingVertical: 4 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        <CheckPill label="指定 worktree 目录" value={enabled} onChange={setEnabled} />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+        <Chip label="默认目录" selected={!enabled} onPress={() => setParentDirectory("")} />
+        {favorites.map((path) => (
+          <Chip
+            key={path}
+            label={path}
+            selected={path === parentDirectory.trim()}
+            onPress={() => {
+              setParentDirectory(path);
+              void rememberParent(path);
+            }}
+          />
+        ))}
+        <TextInput
+          value={parentDirectory}
+          onChangeText={setParentDirectory}
+          onBlur={() => void rememberParent(parentDirectory)}
+          placeholder="父目录，如 D:\\worktrees"
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={{ ...inputStyle, flexGrow: 3, flexBasis: 200 }}
+        />
         {enabled ? (
-          <CheckPill label="创建前 fetch" value={fetchRemote} onChange={setFetchRemote} />
+          <TextInput
+            value={newBranch}
+            onChangeText={setNewBranch}
+            placeholder="新分支，如 feature/user-auth"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={{ ...inputStyle, flexGrow: 2, flexBasis: 170 }}
+          />
         ) : null}
       </View>
+      {enabled && !parentValid ? (
+        <Text style={{ fontSize: 12, color: "#e5534b" }}>
+          父目录必须是绝对路径，如 D:\worktrees
+        </Text>
+      ) : null}
       {enabled ? (
-        <>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            <TextInput
-              value={parentDirectory}
-              onChangeText={setParentDirectory}
-              onBlur={() => void rememberParent(parentDirectory)}
-              placeholder="父目录，如 D:\\worktrees"
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={{ ...inputStyle, flexGrow: 3, flexBasis: 220 }}
-            />
-            <TextInput
-              value={newBranch}
-              onChangeText={setNewBranch}
-              placeholder="新分支，如 feature/user-auth"
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={{ ...inputStyle, flexGrow: 2, flexBasis: 180 }}
-            />
-          </View>
-          {parentDirectory.trim() && !parentValid ? (
-            <Text style={{ fontSize: 12, color: "#e5534b" }}>
-              父目录必须是绝对路径，如 D:\worktrees
-            </Text>
-          ) : null}
-          {favorites.length > 0 ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {favorites.map((path) => (
-                <Pressable
-                  key={path}
-                  onPress={() => {
-                    setParentDirectory(path);
-                    void rememberParent(path);
-                  }}
-                  style={{
-                    borderWidth: 1,
-                    borderColor: path === parentDirectory.trim() ? "#4c9aff66" : "#88888844",
-                    borderRadius: 999,
-                    paddingHorizontal: 9,
-                    paddingVertical: 3,
-                    backgroundColor: path === parentDirectory.trim() ? "#4c9aff1a" : "transparent",
-                  }}
-                >
-                  <Text selectable style={{ fontSize: 12 }}>{path}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-          <Text selectable style={{ fontSize: 12, opacity: 0.65 }}>
-            源分支 {baseLabel}
-            {preview
-              ? ` · 目标 ${preview} · 新分支不 track 源分支`
-              : "（上方 Branch off 选择）· 填父目录和新分支后预览目标目录"}
-          </Text>
-        </>
+        <Text selectable style={{ fontSize: 12, opacity: 0.65 }}>
+          源分支 {baseLabel}
+          {preview
+            ? ` · 目标 ${preview} · 新分支不 track 源分支`
+            : "（上方 Branch off 选择）· 填新分支后预览目标目录"}
+        </Text>
       ) : null}
     </View>
   );

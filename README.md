@@ -6,14 +6,14 @@
   例：父目录 `D:\worktrees` + 仓库 `my-app` + 新分支 `feature/user-auth`
   → `D:\worktrees\my-app.feature-user-auth`
 - 源分支仍用 Paseo 原生 Branch off 选择（建议选 `origin/main` 这类远程分支）；新分支在插件字段里填写。
-- 创建前可选 fetch 源远程分支；目标目录已存在、新分支已存在、源分支不存在都会直接报错，不会重置已有分支。
+- 创建前默认 fetch 源远程分支（可在插件 settings 里关 `fetchRemote`，界面上没有开关）；目标目录已存在、新分支已存在、源分支不存在都会直接报错，不会重置已有分支。
 - 创建后验证新分支没有 upstream；如果 Git/Paseo 配置让它带上了，会先 unset 再放行，验证不过就中止创建。首次推送仍由你自己执行 `git push -u origin <new-branch>`。
 - 常用父目录按 daemon host 分别保存：Windows daemon 和 macOS daemon 各记各的，iOS 只是客户端，看到的是当前连接的那个 daemon 的父目录。
 
 ## 状态
 
 原型，已用 `@getpaseo/plugin@0.20.2` 类型做过 typecheck，核心 hook 逻辑有自动化测试（临时 Git 仓库 + bare remote）。
-2026-12-16 已在 Windows daemon 上安装，v0.1.0 的界面有 bug：宿主 Toggle/Combobox 在 New workspace 里渲染成带箭头的行、看不到开关状态，父目录常用列表为空时 Combobox 无项可选、手动输入藏在搜索框里。v0.1.1 改为插件自己的文本输入框（父目录手动输入绝对路径、常用目录点选填入）和可点选的开/关行，实机确认能用但太占地方；v0.1.2 压紧布局：开关改一行小胶囊、父目录与新分支输入框并排、说明压成一行，待实机复测。
+2026-12-16 已在 Windows daemon 上安装，v0.1.0 的界面有 bug：宿主 Toggle/Combobox 在 New workspace 里渲染成带箭头的行、看不到开关状态，父目录常用列表为空时 Combobox 无项可选、手动输入藏在搜索框里。v0.1.1 改为插件自己的文本输入框（父目录手动输入绝对路径、常用目录点选填入）和可点选的开/关行，实机确认能用但太占地方；v0.1.2 压紧布局：开关改一行小胶囊、父目录与新分支输入框并排、说明压成一行；v0.1.3 砍掉 fetch 界面开关，并把目录开关与目录选择整合：选「默认目录」chip 或清空父目录输入框走原生流程，选常用目录或输入路径即指定目录模式，待实机复测。
 workspace metadata 到 worktree hook 的传递路径仍待实机验证；服务端用一次性 pending intent 按新分支名匹配，10 分钟过期。
 
 ## 安装前注意
@@ -47,7 +47,7 @@ paseo plugin reload venom-worktree
 
 ## 已知限制
 
-- 只支持 Branch off 新建分支；checkout 已有分支/PR 时请关掉插件开关走原生流程。
+- 只支持 Branch off 新建分支；checkout 已有分支/PR 时请选「默认目录」走原生流程。
 - 父目录需要手动输入一次绝对路径（之后会记住为常用目录）；还没有原生目录选择器。
 - 文件夹名模板目前固定为 `{repo}.{branch}`，改模板要改 settings 里的 `folderTemplate`。
-- fetch 失败会中止创建（可在界面关掉 fetch 开关后重试）。
+- fetch 失败会中止创建（可在插件 settings 里关 `fetchRemote` 后重试）。
