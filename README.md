@@ -13,7 +13,8 @@
 ## 状态
 
 原型，已用 `@getpaseo/plugin@0.20.2` 类型做过 typecheck，核心 hook 逻辑有自动化测试（临时 Git 仓库 + bare remote）。
-还没有在真实 Paseo daemon 上安装验证过，尤其是 workspace metadata 到 worktree hook 的传递路径；服务端用一次性 pending intent 按新分支名匹配，10 分钟过期。
+2026-12-16 已在 Windows daemon 上安装，v0.1.0 的界面有 bug：宿主 Toggle/Combobox 在 New workspace 里渲染成带箭头的行、看不到开关状态，父目录常用列表为空时 Combobox 无项可选、手动输入藏在搜索框里。v0.1.1 改为插件自己的文本输入框（父目录手动输入绝对路径、常用目录点选填入）和可点选的开/关行，待实机复测。
+workspace metadata 到 worktree hook 的传递路径仍待实机验证；服务端用一次性 pending intent 按新分支名匹配，10 分钟过期。
 
 ## 安装前注意
 

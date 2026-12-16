@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { useNewWorkspace, useSettings } from "@getpaseo/plugin/client";
-import { Combobox, TextInput, Toggle } from "@getpaseo/plugin/client/ui";
+import { TextInput } from "@getpaseo/plugin/client/ui";
 import { METADATA_KEY, worktreeSettings } from "../shared/intent.ts";
 import {
   DEFAULT_FOLDER_TEMPLATE,
@@ -9,6 +9,68 @@ import {
   isAbsolutePathLike,
   joinPreview,
 } from "../shared/naming.ts";
+
+// The host Toggle/Combobox controls render as chevron rows in the New
+// workspace setup with no visible state, and a Combobox with no favorites
+// opens an empty list, so there is nothing to select and no obvious place
+// to type a path. These fields therefore use plain pressable rows and text
+// inputs owned by the plugin.
+
+const inputStyle = {
+  borderWidth: 1,
+  borderColor: "#88888855",
+  borderRadius: 8,
+  paddingHorizontal: 10,
+  paddingVertical: 8,
+} as const;
+
+function CheckRow({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      onPress={() => onChange(!value)}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        borderWidth: 1,
+        borderColor: value ? "#4c9aff88" : "#88888855",
+        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 8,
+        backgroundColor: value ? "#4c9aff22" : "transparent",
+      }}
+    >
+      <View
+        style={{
+          width: 18,
+          height: 18,
+          borderRadius: 4,
+          borderWidth: 1,
+          borderColor: value ? "#4c9aff" : "#88888888",
+          backgroundColor: value ? "#4c9aff" : "transparent",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {value ? (
+          <Text style={{ color: "#ffffff", fontSize: 12, lineHeight: 14 }}>✓</Text>
+        ) : null}
+      </View>
+      <Text style={{ flex: 1 }}>{label}</Text>
+      <Text style={{ opacity: 0.75 }}>{value ? "开" : "关"}</Text>
+    </Pressable>
+  );
+}
 
 export function VenomWorktreeField() {
   const newWorkspace = useNewWorkspace();
@@ -29,6 +91,8 @@ export function VenomWorktreeField() {
     setFolderTemplate(settings.values.folderTemplate || DEFAULT_FOLDER_TEMPLATE);
     setFetchRemote(settings.values.fetchRemote);
   }, [settings]);
+
+  const parentValid = isAbsolutePathLike(parentDirectory);
 
   const preview = useMemo(() => {
     if (!enabled || !parentDirectory.trim() || !newBranch.trim()) return null;
@@ -60,17 +124,18 @@ export function VenomWorktreeField() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, fetchRemote, folderTemplate, newBranch, parentDirectory]);
 
-  async function chooseParent(path: string) {
+  async function rememberParent(path: string) {
     const chosen = path.trim();
-    setParentDirectory(chosen);
     if (
-      settings.status === "ready" &&
-      settings.values.rememberParent &&
-      isAbsolutePathLike(chosen)
+      settings.status !== "ready" ||
+      !settings.values.rememberParent ||
+      !isAbsolutePathLike(chosen) ||
+      settings.values.parentDirectories[0] === chosen
     ) {
-      const next = [chosen, ...settings.values.parentDirectories.filter((item) => item !== chosen)].slice(0, 8);
-      await settings.save({ ...settings.values, parentDirectories: next }, settings.revision);
+      return;
     }
+    const next = [chosen, ...settings.values.parentDirectories.filter((item) => item !== chosen)].slice(0, 8);
+    await settings.save({ ...settings.values, parentDirectories: next }, settings.revision).catch(() => undefined);
   }
 
   const baseLabel =
@@ -82,59 +147,69 @@ export function VenomWorktreeField() {
 
   return (
     <View style={{ gap: 8, paddingVertical: 6 }}>
-      <Toggle
-        title="指定 worktree 目录"
-        icon="FolderGit2"
-        value={enabled}
-        onValueChange={({ value }) => setEnabled(value)}
-      />
+      <CheckRow label="指定 worktree 目录" value={enabled} onChange={setEnabled} />
       {enabled ? (
         <>
-          <Combobox
-            title="父目录"
-            icon="FolderOpen"
-            value={
-              parentDirectory
-                ? { id: parentDirectory, label: parentDirectory }
-                : null
-            }
-            search={async ({ query }) => {
-              const q = query.trim();
-              const items = favorites
-                .filter((path) => !q || path.toLowerCase().includes(q.toLowerCase()))
-                .map((path) => ({ id: path, label: path, description: "常用父目录" }));
-              if (q && isAbsolutePathLike(q) && !items.some((item) => item.id === q)) {
-                items.unshift({ id: q, label: q, description: "使用此父目录" });
-              }
-              return items;
-            }}
-            onSelect={async ({ item }) => chooseParent(item.id)}
+          <Text style={{ fontSize: 12, opacity: 0.75 }}>
+            父目录（手动输入绝对路径，如 D:\worktrees）
+          </Text>
+          <TextInput
+            value={parentDirectory}
+            onChangeText={setParentDirectory}
+            onBlur={() => void rememberParent(parentDirectory)}
+            placeholder="父目录，如 D:\worktrees"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={inputStyle}
           />
+          {parentDirectory.trim() && !parentValid ? (
+            <Text style={{ fontSize: 12, color: "#e5534b" }}>
+              父目录必须是绝对路径，如 D:\worktrees
+            </Text>
+          ) : null}
+          {favorites.length > 0 ? (
+            <View style={{ gap: 4 }}>
+              <Text style={{ fontSize: 12, opacity: 0.75 }}>常用父目录（点选填入）</Text>
+              {favorites.map((path) => (
+                <Pressable
+                  key={path}
+                  onPress={() => {
+                    setParentDirectory(path);
+                    void rememberParent(path);
+                  }}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: path === parentDirectory.trim() ? "#4c9aff88" : "#88888855",
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    backgroundColor: path === parentDirectory.trim() ? "#4c9aff22" : "transparent",
+                  }}
+                >
+                  <Text selectable>{path}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          <Text style={{ fontSize: 12, opacity: 0.75 }}>新分支名</Text>
           <TextInput
             value={newBranch}
             onChangeText={setNewBranch}
             placeholder="新分支名，如 feature/user-auth"
             autoCapitalize="none"
             autoCorrect={false}
-            style={{
-              borderWidth: 1,
-              borderColor: "#88888855",
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-            }}
+            style={inputStyle}
           />
-          <Toggle
-            title="创建前 fetch 源远程分支"
-            icon="RefreshCw"
+          <CheckRow
+            label="创建前 fetch 源远程分支"
             value={fetchRemote}
-            onValueChange={({ value }) => setFetchRemote(value)}
+            onChange={setFetchRemote}
           />
           <Text selectable style={{ fontSize: 12, opacity: 0.75 }}>
             源分支：{baseLabel}（在上方 Branch off 选择）{"\n"}
             {preview
               ? `目标目录：${preview}`
-              : "选择父目录并填写新分支后，这里会预览目标目录。"}
+              : "填写父目录和新分支后，这里会预览目标目录。"}
             {"\n"}新分支不会 track 源分支；首次推送请用 git push -u origin {newBranch.trim() || "<new-branch>"}
           </Text>
         </>
