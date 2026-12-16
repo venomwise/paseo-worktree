@@ -1,0 +1,59 @@
+export const DEFAULT_FOLDER_TEMPLATE = "{repo}.{branch}";
+
+export function slugifyBranch(branch: string): string {
+  return branch
+    .trim()
+    .replace(/[\\/:*?"<>|\s]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "");
+}
+
+export function sanitizeFolderName(name: string): string {
+  const cleaned = name
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "");
+  if (!cleaned || cleaned === "." || cleaned === "..") {
+    throw new Error("生成的 worktree 文件夹名为空");
+  }
+  return cleaned;
+}
+
+export function folderNameFromTemplate(
+  template: string,
+  repoName: string,
+  branch: string,
+): string {
+  const branchSlug = slugifyBranch(branch);
+  if (!branchSlug) throw new Error("新分支名为空，无法生成文件夹名");
+  const rendered = (template || DEFAULT_FOLDER_TEMPLATE)
+    .replaceAll("{repo}", repoName)
+    .replaceAll("{branch}", branchSlug)
+    .replaceAll("{branchSlug}", branchSlug);
+  return sanitizeFolderName(rendered);
+}
+
+export function isAbsolutePathLike(value: string): boolean {
+  const path = value.trim();
+  return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
+}
+
+export function joinPreview(parentDirectory: string, folderName: string): string {
+  const parent = parentDirectory.trim().replace(/[\\/]+$/, "");
+  if (!parent) return folderName;
+  const separator = parent.includes("\\") || /^[A-Za-z]:/.test(parent) ? "\\" : "/";
+  return `${parent}${separator}${folderName}`;
+}
+
+export function remoteFromBaseRef(baseRef: string, remotes: string[]): string | null {
+  const ref = baseRef.trim();
+  const remoteTracking = ref.match(/^refs\/remotes\/([^/]+)\//);
+  if (remoteTracking) return remoteTracking[1];
+  const sorted = [...remotes].sort((a, b) => b.length - a.length);
+  for (const remote of sorted) {
+    if (ref.startsWith(`${remote}/`)) return remote;
+  }
+  return null;
+}

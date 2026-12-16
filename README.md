@@ -1,0 +1,52 @@
+# Venom Worktree（Paseo 插件原型）
+
+把 venom 的 `git-worktree` skill 语义嵌进 Paseo 原生 New workspace 流程：
+
+- 选择父目录，文件夹名自动生成：默认 `{repo}.{branch}`，分支里的 `/`、空格等会变成 `-`。
+  例：父目录 `D:\worktrees` + 仓库 `my-app` + 新分支 `feature/user-auth`
+  → `D:\worktrees\my-app.feature-user-auth`
+- 源分支仍用 Paseo 原生 Branch off 选择（建议选 `origin/main` 这类远程分支）；新分支在插件字段里填写。
+- 创建前可选 fetch 源远程分支；目标目录已存在、新分支已存在、源分支不存在都会直接报错，不会重置已有分支。
+- 创建后验证新分支没有 upstream；如果 Git/Paseo 配置让它带上了，会先 unset 再放行，验证不过就中止创建。首次推送仍由你自己执行 `git push -u origin <new-branch>`。
+- 常用父目录按 daemon host 分别保存：Windows daemon 和 macOS daemon 各记各的，iOS 只是客户端，看到的是当前连接的那个 daemon 的父目录。
+
+## 状态
+
+原型，已用 `@getpaseo/plugin@0.20.2` 类型做过 typecheck，核心 hook 逻辑有自动化测试（临时 Git 仓库 + bare remote）。
+还没有在真实 Paseo daemon 上安装验证过，尤其是 workspace metadata 到 worktree hook 的传递路径；服务端用一次性 pending intent 按新分支名匹配，10 分钟过期。
+
+## 安装前注意
+
+Paseo 插件是受信任的非沙箱代码：服务端能以 daemon 用户身份读写文件、跑进程。只在你自己的 daemon 上安装。
+
+如果 Windows 和 macOS 上都跑着 daemon，需要在两边各装一份；只在一台跑 daemon、其他设备只是客户端的话，装那一台就够。
+
+## 本地验证
+
+```bash
+npm install
+npm run typecheck
+npm test
+```
+
+## 更新迭代
+
+源码用 Git 管理，`node_modules/` 不入库。目录安装的插件直接从源目录加载，更新流程是：
+
+```bash
+git pull            # 或直接改代码
+npm install         # 依赖变了才需要
+npm run typecheck
+npm test
+git add -A && git commit -m "..."
+paseo plugin reload venom-worktree
+```
+
+改坏了就 `git log` 找上一个好版本 `git revert` 或 checkout 回去，再 reload。版本号在 `package.json`，发版打 tag，如 `v0.1.0`。
+
+## 已知限制
+
+- 只支持 Branch off 新建分支；checkout 已有分支/PR 时请关掉插件开关走原生流程。
+- 父目录需要手动输入一次绝对路径（之后会记住为常用目录）；还没有原生目录选择器。
+- 文件夹名模板目前固定为 `{repo}.{branch}`，改模板要改 settings 里的 `folderTemplate`。
+- fetch 失败会中止创建（可在界面关掉 fetch 开关后重试）。

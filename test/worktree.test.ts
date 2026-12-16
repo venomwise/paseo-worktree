@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+  folderNameFromTemplate,
+  isAbsolutePathLike,
+  joinPreview,
+  remoteFromBaseRef,
+} from "../shared/naming.ts";
+import { parseIntent } from "../shared/intent-core.ts";
+import {
+  workspaceCreateBefore,
+  worktreeCreateAfter,
+  worktreeCreateBefore,
+} from "../server/worktree.ts";
+
+function run(cwd: string, args: string[]) {
+  return execFileSync("git", args, { cwd, encoding: "utf8" });
+}
+
+test("naming: repo + branch slug, Windows and POSIX previews", () => {
+  assert.equal(folderNameFromTemplate("{repo}.{branch}", "my-app", "feature/user auth"), "my-app.feature-user-auth");
+  assert.equal(joinPreview("D:\\worktrees", "my-app.feature-x"), "D:\\worktrees\\my-app.feature-x");
+  assert.equal(joinPreview("/Users/venom/worktrees/", "my-app.feature-x"), "/Users/venom/worktrees/my-app.feature-x");
+  assert.equal(isAbsolutePathLike("C:\\dev"), true);
+  assert.equal(isAbsolutePathLike("relative/path"), false);
+  assert.equal(remoteFromBaseRef("refs/remotes/origin/main", ["origin"]), "origin");
+  assert.equal(remoteFromBaseRef("origin/main", ["origin"]), "origin");
+  assert.equal(remoteFromBaseRef("refs/heads/main", ["origin"]), null);
+});
+
+test("intent: incomplete enabled intent fails closed", () => {
+  assert.throws(
+    () => parseIntent({ enabled: true, parentDirectory: "relative", newBranch: "feature/x" }),
+    /绝对路径/,
+  );
+  assert.throws(
+    () => parseIntent({ enabled: true, parentDirectory: "/tmp", newBranch: "" }),
+    /新分支名/,
+  );
+  assert.equal(parseIntent({ enabled: false }), null);
+});
+
+test("hooks: parent directory, fetch, exact branch, upstream removed", async () => {
+  const root = mkdtempSync(join(tmpdir(), "venom-worktree-"));
+  try {
+    const remote = join(root, "remote.git");
+    const seed = join(root, "seed");
+    const repo = join(root, "my-app");
+    const parent = join(root, "chosen-parent");
+    mkdirSync(parent);
+    run(root, ["init", "--bare", remote]);
+    run(root, ["init", "-b", "main", seed]);
+    run(seed, ["config", "user.email", "test@example.com"]);
+    run(seed, ["config", "user.name", "Test"]);
+    writeFileSync(join(seed, "README.md"), "hello\n");
+    run(seed, ["add", "."]);
+    run(seed, ["commit", "-m", "init"]);
+    run(seed, ["remote", "add", "origin", remote]);
+    run(seed, ["push", "-u", "origin", "main"]);
+    run(root, ["clone", remote, repo]);
+
+    const intent = {
+      enabled: true,
+      parentDirectory: parent,
+      newBranch: "feature/user-auth",
+      folderTemplate: "{repo}.{branch}",
+      fetchRemote: true,
+    };
+    await workspaceCreateBefore({
+      request: {
+        source: { kind: "worktree", cwd: repo, action: "branch-off" },
+        metadata: { "venom.worktree": intent },
+      },
+    });
+    const transformed = await worktreeCreateBefore({
+      request: {
+        kind: "branch-off",
+        branch: "feature/user-auth",
+        baseRef: "refs/remotes/origin/main",
+        slug: "whatever",
+        path: join(root, "default", "whatever"),
+        repoRoot: repo,
+        sourceCheckout: repo,
+      },
+    });
+    assert.equal(transformed.path, join(parent, "my-app.feature-user-auth"));
+    assert.equal(transformed.branch, "feature/user-auth");
+
+    // Simulate a host/Git configuration that sets upstream to origin/main.
+    run(repo, ["worktree", "add", "-b", "feature/user-auth", transformed.path, "origin/main"]);
+    const before = run(repo, ["config", "--get", "branch.feature/user-auth.remote"]).trim();
+    assert.equal(before, "origin");
+
+    await worktreeCreateAfter({
+      worktree: { path: transformed.path, branch: "feature/user-auth", sourceCheckout: repo },
+    });
+    assert.throws(() => run(repo, ["config", "--get", "branch.feature/user-auth.remote"]));
+    assert.throws(() => run(repo, ["config", "--get", "branch.feature/user-auth.merge"]));
+
+    // Existing branch must not be reset or reused silently.
+    await workspaceCreateBefore({
+      request: {
+        source: { kind: "worktree", cwd: repo, action: "branch-off" },
+        metadata: { "venom.worktree": intent },
+      },
+    });
+    await assert.rejects(
+      worktreeCreateBefore({
+        request: {
+          kind: "branch-off",
+          branch: "feature/user-auth",
+          baseRef: "refs/remotes/origin/main",
+          slug: "x",
+          path: join(root, "default2"),
+          repoRoot: repo,
+          sourceCheckout: repo,
+        },
+      }),
+      /目标目录已存在|分支已存在/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
