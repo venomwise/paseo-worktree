@@ -38,7 +38,7 @@ export function useSettings() {
     revision: 1,
     values: {
       parentDirectories: host.favorites,
-      folderTemplate: "{repo}.{branch}",
+      folderTemplate: "{branch}",
       fetchRemote: true,
       rememberParent: true,
     },

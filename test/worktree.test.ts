@@ -22,7 +22,9 @@ function run(cwd: string, args: string[]) {
 }
 
 test("naming: repo + branch slug, Windows and POSIX previews", () => {
-  assert.equal(folderNameFromTemplate("{repo}.{branch}", "my-app", "feature/user auth"), "my-app.feature-user-auth");
+  assert.equal(folderNameFromTemplate("{branch}", "my-app", "feature/user auth"), "feature-user-auth");
+  assert.equal(folderNameFromTemplate("{repo}.{branch}", "my-app", "feature/user auth"), "feature-user-auth", "legacy default migrates");
+  assert.equal(folderNameFromTemplate("{repo}-{branch}", "my-app", "feature/x"), "my-app-feature-x", "custom template still works");
   assert.equal(joinPreview("D:\\worktrees", "my-app.feature-x"), "D:\\worktrees\\my-app.feature-x");
   assert.equal(joinPreview("/Users/venom/worktrees/", "my-app.feature-x"), "/Users/venom/worktrees/my-app.feature-x");
   assert.equal(isAbsolutePathLike("C:\\dev"), true);
@@ -65,7 +67,7 @@ test("hooks: parent directory, fetch, exact branch, upstream removed", async () 
       enabled: true,
       parentDirectory: parent,
       newBranch: "feature/user-auth",
-      folderTemplate: "{repo}.{branch}",
+      folderTemplate: "{branch}",
       fetchRemote: true,
     };
     await workspaceCreateBefore({
@@ -85,7 +87,7 @@ test("hooks: parent directory, fetch, exact branch, upstream removed", async () 
         sourceCheckout: repo,
       },
     });
-    assert.equal(transformed.path, join(parent, "my-app.feature-user-auth"));
+    assert.equal(transformed.path, join(parent, "feature-user-auth"));
     assert.equal(transformed.branch, "feature/user-auth");
     // Host slug rules: lowercase alphanumeric, hyphens, slashes only.
     assert.equal(transformed.slug, "feature/user-auth");
@@ -141,7 +143,7 @@ test("hooks: parent directory, fetch, exact branch, upstream removed", async () 
         sourceCheckout: repo,
       },
     });
-    assert.equal(auto.path, join(parent, "my-app.auto-branch-1"));
+    assert.equal(auto.path, join(parent, "auto-branch-1"));
     assert.equal(auto.branch, "auto-branch-1");
   } finally {
     rmSync(root, { recursive: true, force: true });

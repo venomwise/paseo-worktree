@@ -1,4 +1,6 @@
-export const DEFAULT_FOLDER_TEMPLATE = "{repo}.{branch}";
+export const DEFAULT_FOLDER_TEMPLATE = "{branch}";
+/** Pre-v0.3.2 default; stored settings carrying it are treated as unset. */
+export const LEGACY_FOLDER_TEMPLATE = "{repo}.{branch}";
 
 export function slugifyBranch(branch: string): string {
   return branch
@@ -28,7 +30,9 @@ export function folderNameFromTemplate(
 ): string {
   const branchSlug = slugifyBranch(branch);
   if (!branchSlug) throw new Error("新分支名为空，无法生成文件夹名");
-  const rendered = (template || DEFAULT_FOLDER_TEMPLATE)
+  const effective =
+    !template || template === LEGACY_FOLDER_TEMPLATE ? DEFAULT_FOLDER_TEMPLATE : template;
+  const rendered = effective
     .replaceAll("{repo}", repoName)
     .replaceAll("{branch}", branchSlug)
     .replaceAll("{branchSlug}", branchSlug);

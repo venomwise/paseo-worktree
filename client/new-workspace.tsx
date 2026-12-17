@@ -13,6 +13,7 @@ import { Action, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui
 import { METADATA_KEY, worktreeSettings } from "../shared/intent.ts";
 import {
   DEFAULT_FOLDER_TEMPLATE,
+  LEGACY_FOLDER_TEMPLATE,
   folderNameFromTemplate,
   isAbsolutePathLike,
   joinPreview,
@@ -153,7 +154,12 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     if (seeded.current || settings.status !== "ready") return;
     seeded.current = true;
     setParentDirectory(settings.values.parentDirectories[0] ?? "");
-    setFolderTemplate(settings.values.folderTemplate || DEFAULT_FOLDER_TEMPLATE);
+    setFolderTemplate(
+      !settings.values.folderTemplate ||
+        settings.values.folderTemplate === LEGACY_FOLDER_TEMPLATE
+        ? DEFAULT_FOLDER_TEMPLATE
+        : settings.values.folderTemplate,
+    );
     setFetchRemote(settings.values.fetchRemote);
   }, [settings]);
 
@@ -448,7 +454,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                     源分支 {baseLabel}（外面原生选择）
                     {preview
                       ? ` · 目标 ${preview} · 新分支不 track 源分支`
-                      : ` · 目标 ${joinPreview(parentDirectory, `${newWorkspace.project?.name || "repo"}.<自动分支名>`)} · 新分支不填则由 Paseo 自动命名`}
+                      : ` · 目标 ${joinPreview(parentDirectory, "<自动分支名>")} · 新分支不填则由 Paseo 自动命名`}
                   </Text>
                 </>
               ) : (

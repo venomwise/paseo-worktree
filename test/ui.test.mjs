@@ -124,10 +124,10 @@ for (const hostExtra of [
     enabled: true,
     parentDirectory: "D:\\Workspace",
     newBranch: "feature/user-auth",
-    folderTemplate: "{repo}.{branch}",
+    folderTemplate: "{branch}",
     fetchRemote: true,
   });
-  assert.ok(container.textContent.includes("D:\\Workspace\\my-app.feature-user-auth"), "preview path");
+  assert.ok(container.textContent.includes("D:\\Workspace\\feature-user-auth"), "preview path");
   assert.ok(container.textContent.includes("源分支 origin/master"), "base label shortened");
 
   // Theme colors actually applied.

@@ -2,9 +2,9 @@
 
 把 venom 的 `git-worktree` skill 语义嵌进 Paseo 原生 New workspace 流程：
 
-- 只在新建 worktree（Branch off）时显示一个目录 badge，点开 Modal 选择父目录；本地目录/已存在 worktree/PR checkout 时不显示、不干预。文件夹名自动生成：默认 `{repo}.{branch}`，分支里的 `/`、空格等会变成 `-`。
+- 只在新建 worktree（Branch off）时显示一个目录 badge，点开 Modal 选择父目录；本地目录/已存在 worktree/PR checkout 时不显示、不干预。文件夹名自动生成：默认就是分支名 `{branch}`，分支里的 `/`、空格等会变成 `-`。
   例：父目录 `D:\worktrees` + 仓库 `my-app` + 新分支 `feature/user-auth`
-  → `D:\worktrees\my-app.feature-user-auth`
+  → `D:\worktrees\feature-user-auth`
 - 源分支仍用 Paseo 原生 Branch off 选择（建议选 `origin/main` 这类远程分支）；新分支在 Modal 里填写，可不填（Paseo 自动命名，文件夹名按自动分支名生成）。
 - 创建前默认 fetch 源远程分支（可在插件 settings 里关 `fetchRemote`，界面上没有开关）；目标目录已存在、新分支已存在、源分支不存在都会直接报错，不会重置已有分支。
 - 创建后验证新分支没有 upstream；如果 Git/Paseo 配置让它带上了，会先 unset 再放行，验证不过就中止创建。首次推送仍由你自己执行 `git push -u origin <new-branch>`。
@@ -50,5 +50,5 @@ paseo plugin reload venom-worktree
 
 - 只支持 Branch off 新建分支；本地目录、已存在 worktree、checkout 已有分支/PR 时插件自动隐藏走原生流程（checkout 已有分支与 Branch off 在插件侧不可区分，仍会显示 badge，选默认目录即可）。
 - 父目录候选来自当前项目已有 worktree 的父目录、默认目录、常用目录与项目根目录父级，可搜索、可输入绝对路径，也可 Browse 弹 daemon 机器的系统文件夹对话框（远程客户端看不到时会等超时，失败自动回退应用内目录浏览器）。原生源分支 badge 插件无法隐藏，源分支仍在外面选。
-- 文件夹名模板目前固定为 `{repo}.{branch}`，改模板要改 settings 里的 `folderTemplate`。
+- 文件夹名模板目前固定为 `{branch}`（旧默认 `{repo}.{branch}` 会自动迁移），改模板要改 settings 里的 `folderTemplate`。
 - fetch 失败会中止创建（可在插件 settings 里关 `fetchRemote` 后重试）。
