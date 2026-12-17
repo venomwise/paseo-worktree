@@ -118,6 +118,11 @@ for (const hostExtra of [
   // 2. Pick grouped candidate, type branch: specified mode with full intent.
   await click(rows.find((c) => c.textContent.includes("D:\\Workspace")));
   assert.equal(lastIntent(), null, "staged: nothing applies before 确认");
+  // Selected style follows switching candidates.
+  await click(chips(container).find((c) => c.textContent.includes("E:\\trees")));
+  assert.equal(chips(container).find((c) => c.textContent.includes("E:\\trees")).dataset.selected, "true", "selected moves to clicked candidate");
+  assert.equal(chips(container).find((c) => c.textContent.includes("D:\\Workspace")).dataset.selected, "false", "previous candidate deselects");
+  await click(chips(container).find((c) => c.textContent.includes("D:\\Workspace")));
   assert.equal(inputs(container).length, 2, "search + branch inputs");
   await type(inputs(container)[1], "feature/user-auth");
   assert.ok(container.textContent.includes("D:\\Workspace\\feature-user-auth"), "preview path");
@@ -219,7 +224,7 @@ for (const hostExtra of [
 // 7. Favorite seeded, dark theme: specified mode, accent on selected row.
 {
   const { container, unmount } = await mount(DARK, ["D:\\worktrees"]);
-  assert.equal(container.querySelector("[data-action-badge]").textContent, "目录 D:\\worktrees");
+  assert.equal(container.querySelector("[data-action-badge]").textContent, "目录 …\\worktrees", "badge title shortened to last segment");
   assert.equal(lastIntent().parentDirectory, "D:\\worktrees", "seeded favorite applies without opening modal");
   assert.equal(lastIntent().newBranch, "", "branch optional");
   await click(container.querySelector("[data-action-badge]"));

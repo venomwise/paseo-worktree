@@ -323,7 +323,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
 
   if (!applicable) return null;
 
-  const badgeTitle = enabled ? `目录 ${parentDirectory.trim()}` : "默认目录";
+  const badgeTitle = enabled
+    ? `目录 …\\${parentDirectory.trim().split(/[\\/]/).filter(Boolean).pop() ?? ""}`
+    : "默认目录";
 
   return (
     <>
@@ -453,7 +455,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                       key={candidate.path || "__default__"}
                       candidate={candidate}
                       selected={
-                        candidate.path.toLowerCase() === parentDirectory.trim().toLowerCase()
+                        candidate.path.toLowerCase() === draftParent.trim().toLowerCase()
                       }
                       onPress={() => chooseParent(candidate.path)}
                       colors={colors}
