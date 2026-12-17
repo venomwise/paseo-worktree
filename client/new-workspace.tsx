@@ -323,8 +323,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
 
   if (!applicable) return null;
 
+  const badgeLeaf = parentDirectory.trim().split(/[\\/]/).filter(Boolean).pop() ?? "";
   const badgeTitle = enabled
-    ? `目录 …\\${parentDirectory.trim().split(/[\\/]/).filter(Boolean).pop() ?? ""}`
+    ? `目录 ${badgeLeaf.length > 12 ? `${badgeLeaf.slice(0, 12)}…` : badgeLeaf}`
     : "默认目录";
 
   return (

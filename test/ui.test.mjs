@@ -224,7 +224,7 @@ for (const hostExtra of [
 // 7. Favorite seeded, dark theme: specified mode, accent on selected row.
 {
   const { container, unmount } = await mount(DARK, ["D:\\worktrees"]);
-  assert.equal(container.querySelector("[data-action-badge]").textContent, "目录 …\\worktrees", "badge title shortened to last segment");
+  assert.equal(container.querySelector("[data-action-badge]").textContent, "目录 worktrees", "badge title shortened to last segment");
   assert.equal(lastIntent().parentDirectory, "D:\\worktrees", "seeded favorite applies without opening modal");
   assert.equal(lastIntent().newBranch, "", "branch optional");
   await click(container.querySelector("[data-action-badge]"));
@@ -260,6 +260,19 @@ for (const hostExtra of [
   assert.ok(
     chips(container).some((c) => c.textContent.trim() === "Browse"),
     "Browse label restored after cancel",
+  );
+  await act(async () => unmount());
+}
+
+// 8. Long leaf name: badge title truncated to a fixed width.
+{
+  const { container, unmount } = await mount(LIGHT, [
+    "D:\\Workspace\\catbox-worktree\\ubtechinc-user-service-v2",
+  ]);
+  assert.equal(
+    container.querySelector("[data-action-badge]").textContent,
+    "目录 ubtechinc-us…",
+    "badge title capped at 12 chars of leaf",
   );
   await act(async () => unmount());
 }
