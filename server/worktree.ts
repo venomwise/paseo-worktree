@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { METADATA_KEY, parseIntent, type WorktreeIntent } from "../shared/intent-core.ts";
-import { folderNameFromTemplate, remoteFromBaseRef } from "../shared/naming.ts";
+import { folderNameFromTemplate, remoteFromBaseRef, worktreeSlug } from "../shared/naming.ts";
 import { git, gitOrThrow } from "./git.ts";
 
 interface PendingIntent {
@@ -110,7 +110,7 @@ export async function worktreeCreateBefore({ request }: { request: any }) {
     kind: "branch-off",
     branch,
     baseRef,
-    slug: folder,
+    slug: worktreeSlug(branch),
     path: targetPath,
   };
 }

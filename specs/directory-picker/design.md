@@ -15,11 +15,12 @@ Modal 里选父目录现在是 chips + 手输绝对路径。期望像 Paseo 选�
 `D:\Workspace`（标注「2 个 worktree」）。选它意味着新 worktree 与已有
 worktree 并排放在同一父目录下。不是把新 worktree 建进某个已有 worktree 内部。
 
-## 交互设计（v3 定案）
+## 交互设计（定案）
 
-外面只留一个 badge（显示当前父目录状态），点开弹窗完成全部选择：
-父目录、源分支、新分支。原生源分支 badge 宿主不允许插件隐藏，仍在
-badge 行；弹窗内选源分支通过 `setBaseRef` 同步它，两处一致。
+外面只留一个 badge（显示当前父目录状态），点开弹窗选父目录和新分支。
+源分支只用原生 badge：原生 field 宿主不允许插件隐藏（显示条件写死
+`showRefPicker = !supportsMultiplicity || isWorktree`，插件 API 无隐藏
+能力），弹窗里再放一份只会多一个重复入口。
 
 ```
 [项目▾] [主机▾] [隔离▾] [源分支▾] [📁 目录 D:\Workspace] [Chat▾]
@@ -30,10 +31,6 @@ badge 行；弹窗内选源分支通过 `setBaseRef` 同步它，两处一致。
 │     默认目录       Paseo 默认位置          │
 │     D:\worktrees   常用目录               │
 │     D:\            项目目录的父级          │
-│ 源分支 [🔍 搜索分支                    ] │
-│   ✓ origin/master                       │
-│     origin/develop                      │
-│     master（本地）                       │
 │ 新分支 [feature/user-auth（可不填）     ] │
 │ 目标 D:\Workspace\my-app.feature-user-auth · 新分支不 track 源分支 │
 └─────────────────────────────────────────┘
@@ -50,20 +47,15 @@ badge 行；弹窗内选源分支通过 `setBaseRef` 同步它，两处一致。
 
 ### 源分支
 
-- 下拉列表：远程分支在前（`origin/master` 形式）、本地分支在后，
-  搜索过滤，当前选中打 ✓。列表经 RPC 由服务端 `git for-each-ref`
-  读取（refs/remotes + refs/heads），打开弹窗时拉取，失败时显示错误
-  并保留原生选择不变。
-- 点选调用 `setBaseRef({type:"branch", name: <exact ref>})`，原生
-  badge 同步更新；intent 的 fetch 逻辑按新源分支走。
-- 只列分支，不列 PR（PR checkout 模式插件本就不显示）。
+只用外面原生 badge（见上，插件隐藏不了）；弹窗预览行显示当前源分支
+只读提示，不提供选择。
 
 ### 新分支与预览
 
 - 输入框可不填（Paseo 自动命名，文件夹按自动分支名生成）。
 - 预览行：目标目录完整路径 + 不 track 提示，随父目录/新分支实时更新。
 
-### Browse 窗口（二选一，待确认）
+### Browse 窗口（定案 A+B）
 
 A. **原生 Explorer 文件夹对话框**：服务端在 daemon 机器弹系统对话框
    （Windows PowerShell FolderBrowserDialog），RPC 等结果（超时 120s，
@@ -71,7 +63,7 @@ A. **原生 Explorer 文件夹对话框**：服务端在 daemon 机器弹系统�
    Windows 前会等超时。
 B. **应用内目录浏览器**：弹窗内切换为目录浏览（面包屑、进入/返回、
    只列目录、选择此目录），RPC 列目录。所有客户端一致、远程可用。
-建议 A+B：原生优先，失败/超时/非 Windows 自动回退应用内。
+定案 A+B：原生优先，失败/超时/非 Windows 自动回退应用内。原生对话框用 TopMost owner form 防被 Paseo 窗口遮挡；Browse 打开期间按钮禁用防重复弹窗。
 
 ## 不变的部分
 
@@ -91,8 +83,9 @@ B. **应用内目录浏览器**：弹窗内切换为目录浏览（面包屑、�
 - 实机终验仍需 venom：真实项目 worktree 候选是否齐全、Browse 列
   Windows 盘符与目录是否正常。
 
-## 待确认
+## 已确认（2026-12-17）
 
-1. 候选语义按「已有 worktree 的父目录」理解，对吗？
-2. Browse 用原生 Explorer 对话框（A）、应用内浏览器（B），还是 A+B 兜底？
-3. 默认选中保持现状（最近常用目录自动选中）？
+1. 候选语义为「已有 worktree 的父目录」。
+2. Browse 用 A+B：原生 Explorer 优先，应用内浏览器兜底。
+3. 默认选中保持现状（最近常用目录自动选中）。
+4. 源分支只用原生 badge，弹窗只管父目录+新分支。

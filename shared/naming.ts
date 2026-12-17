@@ -70,3 +70,21 @@ export function parentDirectoryOf(path: string): string | null {
   if (/^[A-Za-z]:$/.test(parent)) return `${parent}\\`;
   return parent;
 }
+
+/**
+ * Host worktree slug: lowercase alphanumeric, hyphens and slashes only
+ * (validateBranchSlug upstream). The folder name keeps its dot; the slug
+ * is derived from the branch, not the folder.
+ */
+export function worktreeSlug(branch: string): string {
+  const slug = branch
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9/]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-/]+|[-/]+$/g, "")
+    .slice(0, 100)
+    .replace(/-+$/, "");
+  if (!slug) throw new Error("新分支名无法生成有效的 worktree slug");
+  return slug;
+}

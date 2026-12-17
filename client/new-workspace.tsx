@@ -122,6 +122,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const [query, setQuery] = useState("");
   const [browse, setBrowse] = useState<Listing | null>(null);
   const [browseError, setBrowseError] = useState<string | null>(null);
+  const [browsePending, setBrowsePending] = useState(false);
   const seeded = useRef(false);
 
   const projectId = newWorkspace.project?.id ?? null;
@@ -254,6 +255,11 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   }
 
   async function onBrowse() {
+    // The native dialog can take a moment to appear (and up to the RPC
+    // timeout when nobody is at the daemon screen); guard against stacking
+    // multiple dialogs from repeated clicks.
+    if (browsePending) return;
+    setBrowsePending(true);
     setBrowseError(null);
     try {
       const result = await pickNative({ initialPath: parentDirectory.trim() });
@@ -265,6 +271,8 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
       // unsupported/error: fall back to the in-app browser below.
     } catch {
       // fall through to in-app browser
+    } finally {
+      setBrowsePending(false);
     }
     const start =
       parentDirectory.trim() ||
@@ -383,6 +391,8 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                 />
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityState={{ disabled: browsePending }}
+                  disabled={browsePending}
                   onPress={() => void onBrowse()}
                   style={{
                     borderWidth: 1,
@@ -392,9 +402,12 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                     paddingVertical: 6,
                     backgroundColor: colors.surface1,
                     justifyContent: "center",
+                    opacity: browsePending ? 0.5 : 1,
                   }}
                 >
-                  <Text style={{ fontSize: 13, color: colors.foreground }}>Browse</Text>
+                  <Text style={{ fontSize: 13, color: colors.foreground }}>
+                    {browsePending ? "打开中…" : "Browse"}
+                  </Text>
                 </Pressable>
               </View>
               {browseError ? (
@@ -406,7 +419,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                     <CandidateRow
                       key={candidate.path || "__default__"}
                       candidate={candidate}
-                      selected={candidate.path === parentDirectory.trim()}
+                      selected={
+                        candidate.path.toLowerCase() === parentDirectory.trim().toLowerCase()
+                      }
                       onPress={() => chooseParent(candidate.path)}
                       colors={colors}
                     />

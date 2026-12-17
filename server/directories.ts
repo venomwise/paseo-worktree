@@ -31,7 +31,16 @@ export function listDirectories(path: string, platform: string = process.platfor
       return { path: target, parent: dirname(target), entries: [], error: "不是目录" };
     }
     const entries = readdirSync(target, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
+      .filter((entry) => {
+        if (entry.isDirectory()) return true;
+        // Junctions/symlinks to directories report as links, not directories.
+        if (!entry.isSymbolicLink()) return false;
+        try {
+          return statSync(join(target, entry.name)).isDirectory();
+        } catch {
+          return false;
+        }
+      })
       .map((entry) => ({ name: entry.name, path: join(target, entry.name) }))
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(0, MAX_ENTRIES);
@@ -64,6 +73,28 @@ function run(command: string, args: string[], timeoutMs: number): Promise<string
 }
 
 /**
+ * PowerShell script for the Windows folder dialog. The dialog is owned by
+ * a TopMost form: without an owner, a dialog spawned by the daemon process
+ * can open behind the Paseo window and look like nothing happened.
+ */
+export function windowsPickScript(initialPath: string): string {
+  const initial = initialPath.replace(/'/g, "''");
+  return [
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "$owner = New-Object System.Windows.Forms.Form",
+    "$owner.TopMost = $true",
+    "$owner.ShowInTaskbar = $false",
+    "$dialog = New-Object System.Windows.Forms.FolderBrowserDialog",
+    "$dialog.Description = '选择 worktree 父目录'",
+    initial ? `$dialog.SelectedPath = '${initial}'` : "",
+    "if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.SelectedPath }",
+    "$owner.Dispose()",
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
+/**
  * OS folder dialog on the daemon machine. The dialog appears on that
  * machine's screen, so a remote client may not see it; callers fall back
  * to the in-app browser on unsupported/error/timeout.
@@ -74,17 +105,11 @@ export async function pickDirectoryNative(
 ): Promise<NativePickResult> {
   try {
     if (platform === "win32") {
-      const initial = initialPath.replace(/'/g, "''");
-      const script = [
-        "Add-Type -AssemblyName System.Windows.Forms",
-        "$dialog = New-Object System.Windows.Forms.FolderBrowserDialog",
-        "$dialog.Description = '选择 worktree 父目录'",
-        initial ? `$dialog.SelectedPath = '${initial}'` : "",
-        "if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.SelectedPath }",
-      ]
-        .filter(Boolean)
-        .join("; ");
-      const out = await run("powershell.exe", ["-STA", "-NoProfile", "-Command", script], 120_000);
+      const out = await run(
+        "powershell.exe",
+        ["-STA", "-NoProfile", "-Command", windowsPickScript(initialPath)],
+        120_000,
+      );
       return out ? { status: "selected", path: out } : { status: "cancelled", path: null };
     }
     if (platform === "darwin") {

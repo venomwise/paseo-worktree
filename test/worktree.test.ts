@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -87,6 +87,9 @@ test("hooks: parent directory, fetch, exact branch, upstream removed", async () 
     });
     assert.equal(transformed.path, join(parent, "my-app.feature-user-auth"));
     assert.equal(transformed.branch, "feature/user-auth");
+    // Host slug rules: lowercase alphanumeric, hyphens, slashes only.
+    assert.equal(transformed.slug, "feature/user-auth");
+    assert.match(transformed.slug, /^[a-z0-9-/]+$/);
 
     // Simulate a host/Git configuration that sets upstream to origin/main.
     run(repo, ["worktree", "add", "-b", "feature/user-auth", transformed.path, "origin/main"]);
@@ -145,7 +148,7 @@ test("hooks: parent directory, fetch, exact branch, upstream removed", async () 
   }
 });
 
-import { listDirectories, pickDirectoryNative } from "../server/directories.ts";
+import { listDirectories, pickDirectoryNative, windowsPickScript } from "../server/directories.ts";
 import { parentDirectoryOf } from "../shared/naming.ts";
 
 test("parentDirectoryOf handles windows and posix paths", () => {
@@ -161,16 +164,34 @@ test("listDirectories lists subdirectories only and reports errors", () => {
   mkdirSync(join(root, "alpha"));
   mkdirSync(join(root, "beta"));
   writeFileSync(join(root, "file.txt"), "x");
+  symlinkSync(join(root, "alpha"), join(root, "linked"));
+  symlinkSync(join(root, "file.txt"), join(root, "file-link"));
   const listing = listDirectories(root);
-  assert.deepEqual(listing.entries.map((e) => e.name), ["alpha", "beta"]);
+  assert.deepEqual(listing.entries.map((e) => e.name), ["alpha", "beta", "linked"]);
   assert.equal(listing.parent, dirname(root));
   const missing = listDirectories(join(root, "nope"));
   assert.ok(missing.error, "missing path reports error");
   assert.deepEqual(missing.entries, []);
 });
 
+test("windowsPickScript owns the dialog with a TopMost form and escapes quotes", () => {
+  const script = windowsPickScript("D:\\o'brien");
+  assert.ok(script.includes("$owner.TopMost = $true"));
+  assert.ok(script.includes("$dialog.ShowDialog($owner)"));
+  assert.ok(script.includes("$dialog.SelectedPath = 'D:\\o''brien'"));
+  assert.ok(!windowsPickScript("").includes("SelectedPath ="));
+});
+
 test("pickDirectoryNative is unsupported on linux", async () => {
   const result = await pickDirectoryNative("", "linux");
   assert.equal(result.status, "unsupported");
   assert.equal(result.path, null);
+});
+
+import { worktreeSlug } from "../shared/naming.ts";
+
+test("worktreeSlug satisfies host slug rules for dotted/uppercase branches", () => {
+  assert.equal(worktreeSlug("Feature/User.Auth_v2"), "feature/user-auth-v2");
+  assert.equal(worktreeSlug("fix--double..dots"), "fix-double-dots");
+  assert.match(worktreeSlug("Release/2026.12"), /^[a-z0-9-/]+$/);
 });

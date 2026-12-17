@@ -216,6 +216,34 @@ for (const hostExtra of [
   await act(async () => unmount());
 }
 
+// 8. Browse pending: button shows progress and repeat clicks don't stack dialogs.
+{
+  let pickCalls = 0;
+  let resolvePick;
+  const { container, unmount } = await mount(LIGHT, [], {
+    rpc: {
+      "venom-worktree.pick-directory-native": () => {
+        pickCalls += 1;
+        return new Promise((resolve) => {
+          resolvePick = resolve;
+        });
+      },
+    },
+  });
+  await click(container.querySelector("[data-action-badge]"));
+  await click(chips(container).find((c) => c.textContent.trim() === "Browse"));
+  const pending = chips(container).find((c) => c.textContent.trim() === "打开中…");
+  assert.ok(pending, "Browse shows pending label while dialog is open");
+  await click(pending);
+  assert.equal(pickCalls, 1, "repeat click does not open another dialog");
+  await act(async () => resolvePick({ status: "cancelled", path: null }));
+  assert.ok(
+    chips(container).some((c) => c.textContent.trim() === "Browse"),
+    "Browse label restored after cancel",
+  );
+  await act(async () => unmount());
+}
+
 console.log("ui.test: all assertions passed");
 
 process.exit(0);
