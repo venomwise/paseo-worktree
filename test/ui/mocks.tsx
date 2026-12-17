@@ -103,3 +103,11 @@ export function useRpc(contract: any) {
     return handler(input);
   };
 }
+
+export function useToast() {
+  const host = (globalThis as any).__host;
+  return {
+    show: (message: string, options?: any) => host.calls.push(["toast", message, options]),
+    error: (message: string) => host.calls.push(["toast-error", message]),
+  };
+}

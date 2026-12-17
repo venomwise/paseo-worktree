@@ -117,9 +117,17 @@ for (const hostExtra of [
 
   // 2. Pick grouped candidate, type branch: specified mode with full intent.
   await click(rows.find((c) => c.textContent.includes("D:\\Workspace")));
-  assert.equal(lastIntent().parentDirectory, "D:\\Workspace");
+  assert.equal(lastIntent(), null, "staged: nothing applies before 确认");
   assert.equal(inputs(container).length, 2, "search + branch inputs");
   await type(inputs(container)[1], "feature/user-auth");
+  assert.ok(container.textContent.includes("D:\\Workspace\\feature-user-auth"), "preview path");
+  assert.ok(container.textContent.includes("源分支 origin/master"), "base label shortened");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.ok(!container.querySelector("[data-modal]"), "modal closes on confirm");
+  assert.ok(
+    globalThis.__host.calls.some(([n, m]) => n === "toast" && m.includes("D:\\Workspace")),
+    "success toast on confirm",
+  );
   assert.deepEqual(lastIntent(), {
     enabled: true,
     parentDirectory: "D:\\Workspace",
@@ -127,10 +135,9 @@ for (const hostExtra of [
     folderTemplate: "{branch}",
     fetchRemote: true,
   });
-  assert.ok(container.textContent.includes("D:\\Workspace\\feature-user-auth"), "preview path");
-  assert.ok(container.textContent.includes("源分支 origin/master"), "base label shortened");
 
   // Theme colors actually applied.
+  await click(container.querySelector("[data-action-badge]"));
   const search = inputs(container)[0];
   assert.equal(search.style.borderColor, rgb(LIGHT.colors.border));
   assert.equal(search.style.backgroundColor, rgb(LIGHT.colors.surface1));
@@ -146,11 +153,15 @@ for (const hostExtra of [
   const custom = chips(container).find((c) => c.textContent.includes("使用自定义目录"));
   assert.ok(custom, "custom path candidate");
   await click(custom);
-  assert.equal(lastIntent().parentDirectory, "G:\\custom");
+  assert.equal(lastIntent().parentDirectory, "D:\\Workspace", "custom path staged only");
+  await click(chips(container).find((c) => c.textContent.trim() === "取消"));
+  assert.equal(lastIntent().parentDirectory, "D:\\Workspace", "cancel discards staged change");
+  await click(container.querySelector("[data-action-badge]"));
 
   // 4. Back to default directory: branch input hides, intent null again.
   await click(chips(container).find((c) => c.textContent.includes("默认目录")));
   assert.equal(inputs(container).length, 1);
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
   assert.equal(lastIntent(), null);
   await act(async () => unmount());
 }
@@ -164,7 +175,9 @@ for (const hostExtra of [
   });
   await click(container.querySelector("[data-action-badge]"));
   await click(chips(container).find((c) => c.textContent.trim() === "Browse"));
-  assert.equal(lastIntent().parentDirectory, "H:\\picked", "native pick applied");
+  assert.equal(lastIntent(), null, "native pick staged only");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.equal(lastIntent().parentDirectory, "H:\\picked", "native pick applied on confirm");
   await act(async () => unmount());
 }
 
@@ -177,7 +190,7 @@ for (const hostExtra of [
   });
   await click(container.querySelector("[data-action-badge]"));
   await click(chips(container).find((c) => c.textContent.trim() === "Browse"));
-  assert.equal(lastIntent().parentDirectory, "D:\\worktrees", "cancel keeps selection");
+  assert.equal(lastIntent().parentDirectory, "D:\\worktrees", "native cancel keeps selection");
   await act(async () => unmount());
 }
 {
@@ -197,7 +210,9 @@ for (const hostExtra of [
   await click(chips(container).find((c) => c.textContent.includes("sub")));
   assert.ok(container.textContent.includes("D:\\worktrees\\sub"), "navigated into subdir");
   await click(chips(container).find((c) => c.textContent.trim() === "选择此目录"));
-  assert.equal(lastIntent().parentDirectory, "D:\\worktrees\\sub", "in-app pick applied");
+  assert.equal(lastIntent().parentDirectory, "D:\\worktrees", "in-app pick staged only");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.equal(lastIntent().parentDirectory, "D:\\worktrees\\sub", "in-app pick applied on confirm");
   await act(async () => unmount());
 }
 

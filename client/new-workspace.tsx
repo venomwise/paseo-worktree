@@ -9,7 +9,7 @@ import {
   useWorkspaces,
   type PluginNewWorkspaceItemProps,
 } from "@getpaseo/plugin/client";
-import { Action, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
+import { Action, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { METADATA_KEY, worktreeSettings } from "../shared/intent.ts";
 import {
   DEFAULT_FOLDER_TEMPLATE,
@@ -113,6 +113,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const colors = props.theme?.colors ?? FALLBACK_COLORS;
   const newWorkspace = useNewWorkspace();
   const settings = useSettings(worktreeSettings);
+  const toast = useToast();
   const listDirectories = useRpc(listDirectoriesRpc);
   const pickNative = useRpc(pickDirectoryNativeRpc);
   const [parentDirectory, setParentDirectory] = useState("");
@@ -123,6 +124,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const [query, setQuery] = useState("");
   const [browse, setBrowse] = useState<Listing | null>(null);
   const [browseError, setBrowseError] = useState<string | null>(null);
+  // Modal edits are staged: nothing applies until 确认, 取消 discards.
+  const [draftParent, setDraftParent] = useState("");
+  const [draftBranch, setDraftBranch] = useState("");
   const [browsePending, setBrowsePending] = useState(false);
   const seeded = useRef(false);
 
@@ -148,7 +152,8 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const applicable =
     newWorkspace.isolation === "worktree" && newWorkspace.baseRef?.type !== "change-request";
   const enabled = applicable && parentDirectory.trim() !== "";
-  const parentValid = isAbsolutePathLike(parentDirectory);
+  const parentValid = isAbsolutePathLike(draftParent);
+  const draftEnabled = draftParent.trim() !== "";
 
   useEffect(() => {
     if (seeded.current || settings.status !== "ready") return;
@@ -202,15 +207,15 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   }, [candidates, query]);
 
   const preview = useMemo(() => {
-    if (!enabled || !newBranch.trim()) return null;
+    if (!draftEnabled || !draftBranch.trim()) return null;
     try {
       const repoName = newWorkspace.project?.name || "repo";
-      const folder = folderNameFromTemplate(folderTemplate, repoName, newBranch);
-      return joinPreview(parentDirectory, folder);
+      const folder = folderNameFromTemplate(folderTemplate, repoName, draftBranch);
+      return joinPreview(draftParent, folder);
     } catch {
       return null;
     }
-  }, [enabled, folderTemplate, newBranch, newWorkspace.project?.name, parentDirectory]);
+  }, [draftEnabled, folderTemplate, draftBranch, newWorkspace.project?.name, draftParent]);
 
   useEffect(() => {
     const intent = enabled
@@ -245,9 +250,31 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   }
 
   function chooseParent(path: string) {
-    setParentDirectory(path);
+    setDraftParent(path);
     setQuery("");
-    void rememberParent(path);
+  }
+
+  function openModal() {
+    setDraftParent(parentDirectory);
+    setDraftBranch(newBranch);
+    setBrowse(null);
+    setQuery("");
+    setModalOpen(true);
+  }
+
+  function confirmModal() {
+    setParentDirectory(draftParent);
+    setNewBranch(draftBranch);
+    void rememberParent(draftParent);
+    setModalOpen(false);
+    setBrowse(null);
+    setQuery("");
+    toast.show(
+      draftParent.trim()
+        ? `已指定父目录 ${draftParent.trim()}${draftBranch.trim() ? ` · 新分支 ${draftBranch.trim()}` : ""}`
+        : "已切换为默认目录",
+      { variant: "success" },
+    );
   }
 
   async function openBrowseList(path: string) {
@@ -268,7 +295,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     setBrowsePending(true);
     setBrowseError(null);
     try {
-      const result = await pickNative({ initialPath: parentDirectory.trim() });
+      const result = await pickNative({ initialPath: draftParent.trim() });
       if (result.status === "selected" && result.path) {
         chooseParent(result.path);
         return;
@@ -281,7 +308,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
       setBrowsePending(false);
     }
     const start =
-      parentDirectory.trim() ||
+      draftParent.trim() ||
       (project?.rootPath ? parentDirectoryOf(project.rootPath) ?? "" : "");
     await openBrowseList(start);
   }
@@ -300,7 +327,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
 
   return (
     <>
-      <Action title={badgeTitle} icon="FolderGit2" onPress={() => setModalOpen(true)} />
+      <Action title={badgeTitle} icon="FolderGit2" onPress={openModal} />
       <Modal
         title="指定 worktree 目录"
         open={modalOpen}
@@ -370,7 +397,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                     <CandidateRow
                       key={entry.path}
                       candidate={{ path: entry.path, label: entry.name, note: entry.path }}
-                      selected={entry.path === parentDirectory.trim()}
+                      selected={entry.path === draftParent.trim()}
                       onPress={() => void openBrowseList(entry.path)}
                       colors={colors}
                     />
@@ -434,16 +461,16 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                   ))}
                 </View>
               </ScrollView>
-              {enabled && !parentValid ? (
+              {draftEnabled && !parentValid ? (
                 <Text style={{ fontSize: 12, color: colors.statusDanger }}>
                   父目录必须是绝对路径，如 D:\worktrees
                 </Text>
               ) : null}
-              {enabled ? (
+              {draftEnabled ? (
                 <>
                   <TextInput
-                    value={newBranch}
-                    onChangeText={setNewBranch}
+                    value={draftBranch}
+                    onChangeText={setDraftBranch}
                     placeholder="新分支，如 feature/user-auth（可不填）"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -454,7 +481,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                     源分支 {baseLabel}（外面原生选择）
                     {preview
                       ? ` · 目标 ${preview} · 新分支不 track 源分支`
-                      : ` · 目标 ${joinPreview(parentDirectory, "<自动分支名>")} · 新分支不填则由 Paseo 自动命名`}
+                      : ` · 目标 ${joinPreview(draftParent, "<自动分支名>")} · 新分支不填则由 Paseo 自动命名`}
                   </Text>
                 </>
               ) : (
@@ -462,6 +489,40 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                   当前走 Paseo 默认目录。选一个父目录后，新 worktree 会建在指定位置。
                 </Text>
               )}
+              <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setModalOpen(false);
+                    setBrowse(null);
+                    setQuery("");
+                  }}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    borderRadius: 8,
+                    paddingHorizontal: 16,
+                    paddingVertical: 7,
+                    backgroundColor: colors.surface1,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, color: colors.foreground }}>取消</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={confirmModal}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: colors.accent,
+                    borderRadius: 8,
+                    paddingHorizontal: 16,
+                    paddingVertical: 7,
+                    backgroundColor: colors.accent,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, color: colors.accentForeground }}>确认</Text>
+                </Pressable>
+              </View>
             </View>
           )}
         </Modal.Content>
