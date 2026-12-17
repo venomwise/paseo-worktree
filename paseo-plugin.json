@@ -1,1 +1,9 @@
-{"description":"Choose a parent directory for new worktrees, auto-generate the folder name, and keep new branches without an upstream.","id":"venom-worktree","name":"Venom Worktree","requirements":{"paseo":">=0.14.0"}}
+{
+  "description": "Choose a parent directory for new worktrees, auto-generate the folder name, and keep new branches without an upstream.",
+  "id": "venom-worktree",
+  "name": "Venom Worktree",
+  "requirements": {
+    "paseo": ">=0.14.0"
+  },
+  "version": "0.3.0"
+}

@@ -66,3 +66,40 @@ export const Modal = ({ title, open, children }: any) =>
     <div data-modal={title}>{children}</div>
   ) : null;
 Modal.Content = ({ children }: any) => <div>{children}</div>;
+
+export const ScrollView = ({ children, style }: any) => <div style={style}>{children}</div>;
+
+export function useWorkspaces(query: any = {}) {
+  const host = (globalThis as any).__host;
+  const items = (host.workspaces ?? []).filter((w: any) => !query.where || query.where(w));
+  if (!query.groupBy) return items.map((w: any) => w.ref);
+  const groups = new Map<string, any>();
+  for (const w of items) {
+    const key = query.groupBy(w);
+    if (!groups.has(key)) groups.set(key, { key, title: null, color: null, items: [] });
+    groups.get(key).items.push(w.ref);
+  }
+  return [...groups.values()];
+}
+
+export function useProjects(query: any = {}) {
+  const host = (globalThis as any).__host;
+  return (host.projects ?? [])
+    .filter((p: any) => !query.where || query.where(p))
+    .map((p: any) => p.ref);
+}
+
+export function useProject(ref: any) {
+  const host = (globalThis as any).__host;
+  return (host.projects ?? []).find((p: any) => p.ref.id === ref?.id) ?? null;
+}
+
+export function useRpc(contract: any) {
+  const host = (globalThis as any).__host;
+  return async (input: any) => {
+    host.calls.push(["rpc", contract.name, input]);
+    const handler = host.rpc?.[contract.name];
+    if (!handler) throw new Error(`no mock rpc for ${contract.name}`);
+    return handler(input);
+  };
+}

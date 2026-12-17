@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import {
   folderNameFromTemplate,
@@ -143,4 +143,34 @@ test("hooks: parent directory, fetch, exact branch, upstream removed", async () 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+import { listDirectories, pickDirectoryNative } from "../server/directories.ts";
+import { parentDirectoryOf } from "../shared/naming.ts";
+
+test("parentDirectoryOf handles windows and posix paths", () => {
+  assert.equal(parentDirectoryOf("D:\\Workspace\\my-app.feature-a"), "D:\\Workspace");
+  assert.equal(parentDirectoryOf("D:\\my-app"), "D:\\");
+  assert.equal(parentDirectoryOf("/home/venom/trees/my-app.x"), "/home/venom/trees");
+  assert.equal(parentDirectoryOf("/my-app"), "/");
+  assert.equal(parentDirectoryOf("relative"), null);
+});
+
+test("listDirectories lists subdirectories only and reports errors", () => {
+  const root = mkdtempSync(join(tmpdir(), "venom-dirs-"));
+  mkdirSync(join(root, "alpha"));
+  mkdirSync(join(root, "beta"));
+  writeFileSync(join(root, "file.txt"), "x");
+  const listing = listDirectories(root);
+  assert.deepEqual(listing.entries.map((e) => e.name), ["alpha", "beta"]);
+  assert.equal(listing.parent, dirname(root));
+  const missing = listDirectories(join(root, "nope"));
+  assert.ok(missing.error, "missing path reports error");
+  assert.deepEqual(missing.entries, []);
+});
+
+test("pickDirectoryNative is unsupported on linux", async () => {
+  const result = await pickDirectoryNative("", "linux");
+  assert.equal(result.status, "unsupported");
+  assert.equal(result.path, null);
 });

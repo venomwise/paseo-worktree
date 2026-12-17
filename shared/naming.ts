@@ -57,3 +57,16 @@ export function remoteFromBaseRef(baseRef: string, remotes: string[]): string | 
   }
   return null;
 }
+
+/** Parent of a Windows or POSIX path; null at a root. */
+export function parentDirectoryOf(path: string): string | null {
+  const trimmed = path.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return null;
+  const idx = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  if (idx < 0) return null;
+  if (idx === 0) return trimmed.slice(0, 1);
+  const parent = trimmed.slice(0, idx);
+  // "D:" alone is drive-relative; the drive root is "D:\".
+  if (/^[A-Za-z]:$/.test(parent)) return `${parent}\\`;
+  return parent;
+}

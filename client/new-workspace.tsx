@@ -1,28 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { useNewWorkspace, useSettings, type PluginNewWorkspaceItemProps } from "@getpaseo/plugin/client";
-import { Action, Modal, TextInput } from "@getpaseo/plugin/client/ui";
+import {
+  useNewWorkspace,
+  useProjects,
+  useProject,
+  useRpc,
+  useSettings,
+  useWorkspaces,
+  type PluginNewWorkspaceItemProps,
+} from "@getpaseo/plugin/client";
+import { Action, Modal, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
 import { METADATA_KEY, worktreeSettings } from "../shared/intent.ts";
 import {
   DEFAULT_FOLDER_TEMPLATE,
   folderNameFromTemplate,
   isAbsolutePathLike,
   joinPreview,
+  parentDirectoryOf,
 } from "../shared/naming.ts";
+import { listDirectoriesRpc, pickDirectoryNativeRpc } from "../shared/rpc.ts";
 
 // On desktop the host draws plugin items inline in the native badge row, so
-// a custom form there squeezes every native control. The item is therefore
-// a single host Action badge showing the chosen directory, opening a Modal
-// with the actual fields. It only appears for a new worktree branched off a
+// the item is a single host Action badge showing the chosen directory; all
+// fields live in a Modal. It only appears for a new worktree branched off a
 // branch: local directory and existing-worktree choices reach the plugin as
 // isolation "local", and a change-request checkout has a change-request
-// baseRef; both render nothing and send no intent. Inside the modal there
-// is no separate enable switch: the default-directory chip (or clearing the
-// parent input) means the native flow, a favorite or typed path means
-// specified mode. The new branch is optional; empty lets Paseo pick the
-// name and the folder is derived from it server-side. Fetching follows the
-// skill semantics and plugin settings, with no per-creation switch. Colors
-// come from the host theme; no fontFamily is set, so text uses host font.
+// baseRef; both render nothing and send no intent. The native source-branch
+// badge cannot be hidden by a plugin, so source selection stays there and
+// the modal only handles parent directory + new branch. Parent candidates
+// come from the current project's existing worktrees, favorites and the
+// project root's parent; Browse tries the OS folder dialog on the daemon
+// first and falls back to an in-app directory browser. The new branch is
+// optional; empty lets Paseo pick the name. Colors come from the host
+// theme; no fontFamily is set, so text uses the host's font.
 
 const inputStyle = {
   borderWidth: 1,
@@ -33,42 +43,6 @@ const inputStyle = {
 } as const;
 
 type ThemeColors = PluginNewWorkspaceItemProps["theme"]["colors"];
-
-function Chip({
-  label,
-  selected,
-  onPress,
-  colors,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-  colors: ThemeColors;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={{
-        borderWidth: 1,
-        borderColor: selected ? colors.accent : colors.border,
-        borderRadius: 999,
-        paddingHorizontal: 9,
-        paddingVertical: 4,
-        backgroundColor: selected ? colors.surface2 : colors.surface1,
-      }}
-    >
-      <Text
-        selectable
-        style={{ fontSize: 12, color: selected ? colors.foreground : colors.foregroundMuted }}
-      >
-        {selected ? "✓ " : ""}
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 const FALLBACK_COLORS: ThemeColors = {
   surface0: "#1c1c1e",
@@ -84,16 +58,83 @@ const FALLBACK_COLORS: ThemeColors = {
   statusDanger: "#ff453a",
 };
 
+interface Candidate {
+  path: string; // "" means the Paseo default directory
+  label: string;
+  note: string;
+}
+
+function CandidateRow({
+  candidate,
+  selected,
+  onPress,
+  colors,
+}: {
+  candidate: Candidate;
+  selected: boolean;
+  onPress: () => void;
+  colors: ThemeColors;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        borderWidth: 1,
+        borderColor: selected ? colors.accent : colors.border,
+        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        backgroundColor: selected ? colors.surface2 : colors.surface1,
+      }}
+    >
+      <Text style={{ fontSize: 13, color: colors.accent }}>{selected ? "✓" : " "}</Text>
+      <Text selectable style={{ flex: 1, fontSize: 13, color: colors.foreground }}>
+        {candidate.label}
+      </Text>
+      <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>{candidate.note}</Text>
+    </Pressable>
+  );
+}
+
+interface Listing {
+  path: string;
+  parent: string | null;
+  entries: { name: string; path: string }[];
+  error?: string;
+}
+
 export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const colors = props.theme?.colors ?? FALLBACK_COLORS;
   const newWorkspace = useNewWorkspace();
   const settings = useSettings(worktreeSettings);
+  const listDirectories = useRpc(listDirectoriesRpc);
+  const pickNative = useRpc(pickDirectoryNativeRpc);
   const [parentDirectory, setParentDirectory] = useState("");
   const [newBranch, setNewBranch] = useState("");
   const [folderTemplate, setFolderTemplate] = useState(DEFAULT_FOLDER_TEMPLATE);
   const [fetchRemote, setFetchRemote] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [browse, setBrowse] = useState<Listing | null>(null);
+  const [browseError, setBrowseError] = useState<string | null>(null);
   const seeded = useRef(false);
+
+  const projectId = newWorkspace.project?.id ?? null;
+  const worktreeGroups = useWorkspaces({
+    where: (w) => w.projectId === projectId && w.kind === "worktree",
+    groupBy: (w) => parentDirectoryOf(w.directory) ?? w.directory,
+  });
+  const projectRefs = useProjects({ where: (p) => p.ref.id === projectId });
+  const project = useProject(
+    Array.isArray(projectRefs) && projectRefs[0]
+      ? projectRefs[0]
+      : { kind: "project", key: "", hostId: "", id: "" },
+  );
 
   const themedInputStyle = {
     ...inputStyle,
@@ -114,6 +155,44 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     setFolderTemplate(settings.values.folderTemplate || DEFAULT_FOLDER_TEMPLATE);
     setFetchRemote(settings.values.fetchRemote);
   }, [settings]);
+
+  const candidates = useMemo<Candidate[]>(() => {
+    const seen = new Set<string>();
+    const list: Candidate[] = [];
+    const push = (path: string, note: string) => {
+      const key = path.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({ path, label: path || "默认目录", note });
+    };
+    const groups = Array.isArray(worktreeGroups) ? worktreeGroups : [];
+    [...groups]
+      .sort((a, b) => b.items.length - a.items.length)
+      .forEach((group) => push(group.key, `当前项目 ${group.items.length} 个 worktree`));
+    push("", "Paseo 默认位置");
+    favorites.forEach((path) => push(path, "常用目录"));
+    const rootParent = project?.rootPath ? parentDirectoryOf(project.rootPath) : null;
+    if (rootParent) push(rootParent, "项目目录的父级");
+    return list;
+  }, [worktreeGroups, favorites, project?.rootPath]);
+
+  const visibleCandidates = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = q
+      ? candidates.filter(
+          (c) => c.label.toLowerCase().includes(q) || c.note.toLowerCase().includes(q),
+        )
+      : candidates;
+    const custom = query.trim();
+    if (
+      custom &&
+      isAbsolutePathLike(custom) &&
+      !candidates.some((c) => c.path.toLowerCase() === custom.toLowerCase())
+    ) {
+      return [{ path: custom, label: custom, note: "使用自定义目录" }, ...filtered];
+    }
+    return filtered;
+  }, [candidates, query]);
 
   const preview = useMemo(() => {
     if (!enabled || !newBranch.trim()) return null;
@@ -158,6 +237,41 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     await settings.save({ ...settings.values, parentDirectories: next }, settings.revision).catch(() => undefined);
   }
 
+  function chooseParent(path: string) {
+    setParentDirectory(path);
+    setQuery("");
+    void rememberParent(path);
+  }
+
+  async function openBrowseList(path: string) {
+    try {
+      const listing = await listDirectories({ path });
+      setBrowse(listing);
+      setBrowseError(listing.error ?? null);
+    } catch (error) {
+      setBrowseError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function onBrowse() {
+    setBrowseError(null);
+    try {
+      const result = await pickNative({ initialPath: parentDirectory.trim() });
+      if (result.status === "selected" && result.path) {
+        chooseParent(result.path);
+        return;
+      }
+      if (result.status === "cancelled") return;
+      // unsupported/error: fall back to the in-app browser below.
+    } catch {
+      // fall through to in-app browser
+    }
+    const start =
+      parentDirectory.trim() ||
+      (project?.rootPath ? parentDirectoryOf(project.rootPath) ?? "" : "");
+    await openBrowseList(start);
+  }
+
   const baseLabel = (
     newWorkspace.baseRef?.type === "branch"
       ? newWorkspace.baseRef.name
@@ -172,68 +286,163 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
 
   return (
     <>
-      <Action
-        title={badgeTitle}
-        icon="FolderGit2"
-        onPress={() => setModalOpen(true)}
-      />
-      <Modal title="指定 worktree 目录" open={modalOpen} onOpenChange={setModalOpen}>
+      <Action title={badgeTitle} icon="FolderGit2" onPress={() => setModalOpen(true)} />
+      <Modal
+        title="指定 worktree 目录"
+        open={modalOpen}
+        onOpenChange={(open) => {
+          setModalOpen(open);
+          if (!open) {
+            setBrowse(null);
+            setQuery("");
+          }
+        }}
+      >
         <Modal.Content>
-          <View style={{ gap: 10 }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              <Chip label="默认目录" selected={!enabled} onPress={() => setParentDirectory("")} colors={colors} />
-              {favorites.map((path) => (
-                <Chip
-                  key={path}
-                  label={path}
-                  selected={path === parentDirectory.trim()}
-                  onPress={() => {
-                    setParentDirectory(path);
-                    void rememberParent(path);
+          {browse ? (
+            <View style={{ gap: 10 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setBrowse(null)}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    backgroundColor: colors.surface1,
                   }}
-                  colors={colors}
-                />
-              ))}
+                >
+                  <Text style={{ fontSize: 13, color: colors.foreground }}>← 返回</Text>
+                </Pressable>
+                <Text selectable style={{ flex: 1, fontSize: 13, color: colors.foreground }}>
+                  {browse.path || "选择盘符"}
+                </Text>
+                {browse.path ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      chooseParent(browse.path);
+                      setBrowse(null);
+                    }}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: colors.accent,
+                      borderRadius: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      backgroundColor: colors.surface2,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13, color: colors.foreground }}>选择此目录</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              {browseError ? (
+                <Text style={{ fontSize: 12, color: colors.statusDanger }}>{browseError}</Text>
+              ) : null}
+              <ScrollView style={{ maxHeight: 340 }}>
+                <View style={{ gap: 6 }}>
+                  {browse.parent !== null ? (
+                    <CandidateRow
+                      candidate={{ path: browse.parent, label: "..", note: "上一级" }}
+                      selected={false}
+                      onPress={() => void openBrowseList(browse.parent ?? "")}
+                      colors={colors}
+                    />
+                  ) : null}
+                  {browse.entries.map((entry) => (
+                    <CandidateRow
+                      key={entry.path}
+                      candidate={{ path: entry.path, label: entry.name, note: entry.path }}
+                      selected={entry.path === parentDirectory.trim()}
+                      onPress={() => void openBrowseList(entry.path)}
+                      colors={colors}
+                    />
+                  ))}
+                  {browse.entries.length === 0 && !browseError ? (
+                    <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>
+                      此目录下没有子目录
+                    </Text>
+                  ) : null}
+                </View>
+              </ScrollView>
             </View>
-            <TextInput
-              value={parentDirectory}
-              onChangeText={setParentDirectory}
-              onBlur={() => void rememberParent(parentDirectory)}
-              placeholder="父目录，如 D:\\worktrees（留空走默认目录）"
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholderTextColor={colors.foregroundMuted}
-              style={themedInputStyle}
-            />
-            {enabled && !parentValid ? (
-              <Text style={{ fontSize: 12, color: colors.statusDanger }}>
-                父目录必须是绝对路径，如 D:\worktrees
-              </Text>
-            ) : null}
-            {enabled ? (
-              <>
+          ) : (
+            <View style={{ gap: 10 }}>
+              <View style={{ flexDirection: "row", gap: 8 }}>
                 <TextInput
-                  value={newBranch}
-                  onChangeText={setNewBranch}
-                  placeholder="新分支，如 feature/user-auth（可不填）"
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder="搜索目录或输入绝对路径"
                   autoCapitalize="none"
                   autoCorrect={false}
                   placeholderTextColor={colors.foregroundMuted}
-                  style={themedInputStyle}
+                  style={{ ...themedInputStyle, flex: 1 }}
                 />
-                <Text selectable style={{ fontSize: 12, color: colors.foregroundMuted }}>
-                  源分支 {baseLabel}
-                  {preview
-                    ? ` · 目标 ${preview} · 新分支不 track 源分支`
-                    : ` · 目标 ${joinPreview(parentDirectory, `${newWorkspace.project?.name || "repo"}.<自动分支名>`)} · 新分支不填则由 Paseo 自动命名`}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void onBrowse()}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    borderRadius: 8,
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    backgroundColor: colors.surface1,
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ fontSize: 13, color: colors.foreground }}>Browse</Text>
+                </Pressable>
+              </View>
+              {browseError ? (
+                <Text style={{ fontSize: 12, color: colors.statusDanger }}>{browseError}</Text>
+              ) : null}
+              <ScrollView style={{ maxHeight: 300 }}>
+                <View style={{ gap: 6 }}>
+                  {visibleCandidates.map((candidate) => (
+                    <CandidateRow
+                      key={candidate.path || "__default__"}
+                      candidate={candidate}
+                      selected={candidate.path === parentDirectory.trim()}
+                      onPress={() => chooseParent(candidate.path)}
+                      colors={colors}
+                    />
+                  ))}
+                </View>
+              </ScrollView>
+              {enabled && !parentValid ? (
+                <Text style={{ fontSize: 12, color: colors.statusDanger }}>
+                  父目录必须是绝对路径，如 D:\worktrees
                 </Text>
-              </>
-            ) : (
-              <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>
-                当前走 Paseo 默认目录。选常用目录或输入父目录后，新 worktree 会建在指定位置。
-              </Text>
-            )}
-          </View>
+              ) : null}
+              {enabled ? (
+                <>
+                  <TextInput
+                    value={newBranch}
+                    onChangeText={setNewBranch}
+                    placeholder="新分支，如 feature/user-auth（可不填）"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholderTextColor={colors.foregroundMuted}
+                    style={themedInputStyle}
+                  />
+                  <Text selectable style={{ fontSize: 12, color: colors.foregroundMuted }}>
+                    源分支 {baseLabel}（外面原生选择）
+                    {preview
+                      ? ` · 目标 ${preview} · 新分支不 track 源分支`
+                      : ` · 目标 ${joinPreview(parentDirectory, `${newWorkspace.project?.name || "repo"}.<自动分支名>`)} · 新分支不填则由 Paseo 自动命名`}
+                  </Text>
+                </>
+              ) : (
+                <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>
+                  当前走 Paseo 默认目录。选一个父目录后，新 worktree 会建在指定位置。
+                </Text>
+              )}
+            </View>
+          )}
         </Modal.Content>
       </Modal>
     </>

@@ -13,7 +13,12 @@ const LIGHT={colors:{surface0:"#ffffff",surface1:"#f5f5f5",surface2:"#e8e8e8",bo
 const DARK={colors:{surface0:"#16161a",surface1:"#1f1f24",surface2:"#2a2a31",border:"#3a3a42",foreground:"#ececf1",foregroundMuted:"#9a9aa5",accent:"#7c5cff",accentForeground:"#fff",statusSuccess:"#3fb950",statusWarning:"#d29922",statusDanger:"#f85149"}};
 let sections="";
 for (const [name,theme] of [["浅色主题（mock）",LIGHT],["深色主题（mock）",DARK]]) {
-  globalThis.__host={favorites:["D:\\worktrees","D:\\projects"],calls:[]};
+  globalThis.__host={favorites:["D:\\worktrees"],calls:[],
+    workspaces:[
+      {projectId:"p1",kind:"worktree",directory:"D:\\Workspace\\my-app.feature-a",ref:{id:"w1"}},
+      {projectId:"p1",kind:"worktree",directory:"D:\\Workspace\\my-app.fix-b",ref:{id:"w2"}},
+    ],
+    projects:[{ref:{id:"p1"},rootPath:"D:\\src\\my-app"}]};
   const view=renderField(theme); await act(async()=>view.render());
   const badgeHtml=view.container.innerHTML;
   await act(async()=>view.container.querySelector("[data-action-badge]").click());

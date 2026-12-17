@@ -89,9 +89,18 @@ for (const hostExtra of [
   await act(async () => unmount());
 }
 
-// 1. New worktree, no favorites, light theme: one badge, form only in modal.
+// 1. New worktree with existing worktrees: candidates grouped by parent.
 {
-  const { container, unmount } = await mount(LIGHT, []);
+  const { container, unmount } = await mount(LIGHT, [], {
+    workspaces: [
+      { projectId: "p1", kind: "worktree", directory: "D:\\Workspace\\my-app.feature-a", ref: { id: "w1" } },
+      { projectId: "p1", kind: "worktree", directory: "D:\\Workspace\\my-app.fix-b", ref: { id: "w2" } },
+      { projectId: "p1", kind: "worktree", directory: "E:\\trees\\my-app.spike", ref: { id: "w3" } },
+      { projectId: "other", kind: "worktree", directory: "F:\\nope\\x.y", ref: { id: "w4" } },
+      { projectId: "p1", kind: "local_checkout", directory: "D:\\src\\my-app", ref: { id: "w5" } },
+    ],
+    projects: [{ ref: { id: "p1" }, rootPath: "D:\\src\\my-app" }],
+  });
   const badge = container.querySelector("[data-action-badge]");
   assert.ok(badge, "single action badge in the native row");
   assert.equal(badge.textContent, "默认目录");
@@ -99,61 +108,111 @@ for (const hostExtra of [
   assert.equal(lastIntent(), null, "native flow sends null intent");
   await click(badge);
   assert.ok(container.querySelector("[data-modal]"), "modal opens");
-  assert.equal(chips(container).find((c) => c.textContent.includes("默认目录")).dataset.selected, "true");
-  assert.equal(inputs(container).length, 1, "only parent input in default mode");
+  const rows = chips(container);
+  assert.ok(rows.find((c) => c.textContent.includes("D:\\Workspace") && c.textContent.includes("2 个 worktree")), "grouped candidate with count");
+  assert.ok(rows.find((c) => c.textContent.includes("E:\\trees")), "second parent candidate");
+  assert.ok(!rows.find((c) => c.textContent.includes("F:\\nope")), "other project excluded");
+  assert.ok(rows.find((c) => c.textContent.includes("D:\\src") && c.textContent.includes("项目目录的父级")), "project parent candidate");
+  assert.equal(rows.find((c) => c.textContent.includes("默认目录")).dataset.selected, "true");
 
-  // 2. Type a parent path and a branch: specified mode with full intent.
-  await type(inputs(container)[0], "D:\\worktrees");
-  assert.equal(inputs(container).length, 2, "branch input appears");
+  // 2. Pick grouped candidate, type branch: specified mode with full intent.
+  await click(rows.find((c) => c.textContent.includes("D:\\Workspace")));
+  assert.equal(lastIntent().parentDirectory, "D:\\Workspace");
+  assert.equal(inputs(container).length, 2, "search + branch inputs");
   await type(inputs(container)[1], "feature/user-auth");
   assert.deepEqual(lastIntent(), {
     enabled: true,
-    parentDirectory: "D:\\worktrees",
+    parentDirectory: "D:\\Workspace",
     newBranch: "feature/user-auth",
     folderTemplate: "{repo}.{branch}",
     fetchRemote: true,
   });
-  assert.ok(container.textContent.includes("D:\\worktrees\\my-app.feature-user-auth"), "preview path");
+  assert.ok(container.textContent.includes("D:\\Workspace\\my-app.feature-user-auth"), "preview path");
   assert.ok(container.textContent.includes("源分支 origin/master"), "base label shortened");
 
-  // Theme colors actually applied, no hardcoded palette left.
-  const parent = inputs(container)[0];
-  assert.equal(parent.style.borderColor, rgb(LIGHT.colors.border));
-  assert.equal(parent.style.backgroundColor, rgb(LIGHT.colors.surface1));
-  assert.equal(parent.style.color, rgb(LIGHT.colors.foreground));
-  assert.equal(parent.dataset.placeholderColor, LIGHT.colors.foregroundMuted);
+  // Theme colors actually applied.
+  const search = inputs(container)[0];
+  assert.equal(search.style.borderColor, rgb(LIGHT.colors.border));
+  assert.equal(search.style.backgroundColor, rgb(LIGHT.colors.surface1));
+  assert.equal(search.style.color, rgb(LIGHT.colors.foreground));
+  assert.equal(search.dataset.placeholderColor, LIGHT.colors.foregroundMuted);
   assert.ok(!container.innerHTML.includes("rgb(76, 154, 255)"), "no hardcoded #4c9aff");
 
-  // 3. Back to default directory: branch input hides, intent null again.
+  // 3. Search filters; typed absolute path offers custom candidate.
+  await type(search, "trees");
+  assert.ok(chips(container).find((c) => c.textContent.includes("E:\\trees")), "filter keeps match");
+  assert.ok(!chips(container).find((c) => c.textContent.includes("D:\\Workspace")), "filter drops others");
+  await type(search, "G:\\custom");
+  const custom = chips(container).find((c) => c.textContent.includes("使用自定义目录"));
+  assert.ok(custom, "custom path candidate");
+  await click(custom);
+  assert.equal(lastIntent().parentDirectory, "G:\\custom");
+
+  // 4. Back to default directory: branch input hides, intent null again.
   await click(chips(container).find((c) => c.textContent.includes("默认目录")));
   assert.equal(inputs(container).length, 1);
   assert.equal(lastIntent(), null);
   await act(async () => unmount());
 }
 
-// 4. Favorite seeded, dark theme: specified mode, accent on selected chip.
+// 5. Browse: native dialog selected.
+{
+  const { container, unmount } = await mount(LIGHT, [], {
+    rpc: {
+      "venom-worktree.pick-directory-native": async () => ({ status: "selected", path: "H:\\picked" }),
+    },
+  });
+  await click(container.querySelector("[data-action-badge]"));
+  await click(chips(container).find((c) => c.textContent.trim() === "Browse"));
+  assert.equal(lastIntent().parentDirectory, "H:\\picked", "native pick applied");
+  await act(async () => unmount());
+}
+
+// 6. Browse: native cancelled keeps selection; unsupported falls back in-app.
+{
+  const { container, unmount } = await mount(LIGHT, ["D:\\worktrees"], {
+    rpc: {
+      "venom-worktree.pick-directory-native": async () => ({ status: "cancelled", path: null }),
+    },
+  });
+  await click(container.querySelector("[data-action-badge]"));
+  await click(chips(container).find((c) => c.textContent.trim() === "Browse"));
+  assert.equal(lastIntent().parentDirectory, "D:\\worktrees", "cancel keeps selection");
+  await act(async () => unmount());
+}
+{
+  const listings = {
+    "D:\\worktrees": { path: "D:\\worktrees", parent: "D:\\", entries: [{ name: "sub", path: "D:\\worktrees\\sub" }] },
+    "D:\\worktrees\\sub": { path: "D:\\worktrees\\sub", parent: "D:\\worktrees", entries: [] },
+  };
+  const { container, unmount } = await mount(LIGHT, ["D:\\worktrees"], {
+    rpc: {
+      "venom-worktree.pick-directory-native": async () => ({ status: "unsupported", path: null }),
+      "venom-worktree.list-directories": async ({ path }) => listings[path],
+    },
+  });
+  await click(container.querySelector("[data-action-badge]"));
+  await click(chips(container).find((c) => c.textContent.trim() === "Browse"));
+  assert.ok(container.textContent.includes("选择此目录"), "in-app browser fallback opens");
+  await click(chips(container).find((c) => c.textContent.includes("sub")));
+  assert.ok(container.textContent.includes("D:\\worktrees\\sub"), "navigated into subdir");
+  await click(chips(container).find((c) => c.textContent.trim() === "选择此目录"));
+  assert.equal(lastIntent().parentDirectory, "D:\\worktrees\\sub", "in-app pick applied");
+  await act(async () => unmount());
+}
+
+// 7. Favorite seeded, dark theme: specified mode, accent on selected row.
 {
   const { container, unmount } = await mount(DARK, ["D:\\worktrees"]);
   assert.equal(container.querySelector("[data-action-badge]").textContent, "目录 D:\\worktrees");
   assert.equal(lastIntent().parentDirectory, "D:\\worktrees", "seeded favorite applies without opening modal");
   assert.equal(lastIntent().newBranch, "", "branch optional");
   await click(container.querySelector("[data-action-badge]"));
-  assert.equal(inputs(container).length, 2, "seeded favorite enables specified mode");
+  assert.equal(inputs(container).length, 2, "search + branch inputs");
   const fav = chips(container).find((c) => c.textContent.includes("D:\\worktrees"));
   assert.equal(fav.dataset.selected, "true");
   assert.equal(fav.style.borderColor, rgb(DARK.colors.accent));
   assert.equal(inputs(container)[0].style.backgroundColor, rgb(DARK.colors.surface1));
-  await act(async () => unmount());
-}
-
-// 5. Relative parent path: themed error.
-{
-  const { container, unmount } = await mount(LIGHT, []);
-  await click(container.querySelector("[data-action-badge]"));
-  await type(inputs(container)[0], "relative/path");
-  const err = [...container.querySelectorAll("span")].find((s) => s.textContent.includes("绝对路径"));
-  assert.ok(err, "error shown");
-  assert.equal(err.style.color, rgb(LIGHT.colors.statusDanger));
   await act(async () => unmount());
 }
 
