@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useNewWorkspace, useSettings, type PluginNewWorkspaceItemProps } from "@getpaseo/plugin/client";
-import { TextInput } from "@getpaseo/plugin/client/ui";
+import { Action, Modal, TextInput } from "@getpaseo/plugin/client/ui";
 import { METADATA_KEY, worktreeSettings } from "../shared/intent.ts";
 import {
   DEFAULT_FOLDER_TEMPLATE,
@@ -10,17 +10,19 @@ import {
   joinPreview,
 } from "../shared/naming.ts";
 
-// The host Toggle/Combobox controls render as chevron rows in the New
-// workspace setup with no visible state, and a Combobox with no favorites
-// opens an empty list, so there is nothing to select and no obvious place
-// to type a path. These fields therefore use plain chips and text inputs
-// owned by the plugin. There is no separate enable switch: choosing the
-// default-directory chip (or clearing the parent input) means the native
-// flow, choosing a favorite or typing a parent path means specified mode.
-// Fetching before creation follows the skill semantics and the plugin
-// settings, so it has no per-creation switch either. All colors come from
-// the host theme (props.theme.colors) so the fields follow the user's
-// Paseo theme; no fontFamily is set, so text uses the host's font.
+// On desktop the host draws plugin items inline in the native badge row, so
+// a custom form there squeezes every native control. The item is therefore
+// a single host Action badge showing the chosen directory, opening a Modal
+// with the actual fields. It only appears for a new worktree branched off a
+// branch: local directory and existing-worktree choices reach the plugin as
+// isolation "local", and a change-request checkout has a change-request
+// baseRef; both render nothing and send no intent. Inside the modal there
+// is no separate enable switch: the default-directory chip (or clearing the
+// parent input) means the native flow, a favorite or typed path means
+// specified mode. The new branch is optional; empty lets Paseo pick the
+// name and the folder is derived from it server-side. Fetching follows the
+// skill semantics and plugin settings, with no per-creation switch. Colors
+// come from the host theme; no fontFamily is set, so text uses host font.
 
 const inputStyle = {
   borderWidth: 1,
@@ -90,6 +92,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const [newBranch, setNewBranch] = useState("");
   const [folderTemplate, setFolderTemplate] = useState(DEFAULT_FOLDER_TEMPLATE);
   const [fetchRemote, setFetchRemote] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
   const seeded = useRef(false);
 
   const themedInputStyle = {
@@ -99,7 +102,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     color: colors.foreground,
   } as const;
   const favorites = settings.status === "ready" ? settings.values.parentDirectories : [];
-  const enabled = parentDirectory.trim() !== "";
+  const applicable =
+    newWorkspace.isolation === "worktree" && newWorkspace.baseRef?.type !== "change-request";
+  const enabled = applicable && parentDirectory.trim() !== "";
   const parentValid = isAbsolutePathLike(parentDirectory);
 
   useEffect(() => {
@@ -132,15 +137,12 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
         }
       : null;
     void newWorkspace.setMetadata({ [METADATA_KEY]: intent }).catch(() => undefined);
-    if (enabled) {
-      void newWorkspace.setIsolation("worktree").catch(() => undefined);
-      void newWorkspace.setBranch(newBranch.trim() || null).catch(() => undefined);
-    } else {
-      void newWorkspace.setBranch(null).catch(() => undefined);
+    if (applicable) {
+      void newWorkspace.setBranch(enabled ? newBranch.trim() || null : null).catch(() => undefined);
     }
     // newWorkspace commands act on current screen state; local fields are the source here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, fetchRemote, folderTemplate, newBranch, parentDirectory]);
+  }, [applicable, enabled, fetchRemote, folderTemplate, newBranch, parentDirectory]);
 
   async function rememberParent(path: string) {
     const chosen = path.trim();
@@ -164,57 +166,76 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
         : "尚未选择"
   ).replace(/^refs\/remotes\//, "");
 
+  if (!applicable) return null;
+
+  const badgeTitle = enabled ? `目录 ${parentDirectory.trim()}` : "默认目录";
+
   return (
-    <View style={{ gap: 6, paddingVertical: 4 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <Chip label="默认目录" selected={!enabled} onPress={() => setParentDirectory("")} colors={colors} />
-        {favorites.map((path) => (
-          <Chip
-            key={path}
-            label={path}
-            selected={path === parentDirectory.trim()}
-            onPress={() => {
-              setParentDirectory(path);
-              void rememberParent(path);
-            }}
-            colors={colors}
-          />
-        ))}
-        <TextInput
-          value={parentDirectory}
-          onChangeText={setParentDirectory}
-          onBlur={() => void rememberParent(parentDirectory)}
-          placeholder="父目录，如 D:\\worktrees"
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholderTextColor={colors.foregroundMuted}
-          style={{ ...themedInputStyle, flexGrow: 3, flexBasis: 200 }}
-        />
-        {enabled ? (
-          <TextInput
-            value={newBranch}
-            onChangeText={setNewBranch}
-            placeholder="新分支，如 feature/user-auth"
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholderTextColor={colors.foregroundMuted}
-            style={{ ...themedInputStyle, flexGrow: 2, flexBasis: 170 }}
-          />
-        ) : null}
-      </View>
-      {enabled && !parentValid ? (
-        <Text style={{ fontSize: 12, color: colors.statusDanger }}>
-          父目录必须是绝对路径，如 D:\worktrees
-        </Text>
-      ) : null}
-      {enabled ? (
-        <Text selectable style={{ fontSize: 12, color: colors.foregroundMuted }}>
-          源分支 {baseLabel}
-          {preview
-            ? ` · 目标 ${preview} · 新分支不 track 源分支`
-            : "（上方 Branch off 选择）· 填新分支后预览目标目录"}
-        </Text>
-      ) : null}
-    </View>
+    <>
+      <Action
+        title={badgeTitle}
+        icon="FolderGit2"
+        onPress={() => setModalOpen(true)}
+      />
+      <Modal title="指定 worktree 目录" open={modalOpen} onOpenChange={setModalOpen}>
+        <Modal.Content>
+          <View style={{ gap: 10 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              <Chip label="默认目录" selected={!enabled} onPress={() => setParentDirectory("")} colors={colors} />
+              {favorites.map((path) => (
+                <Chip
+                  key={path}
+                  label={path}
+                  selected={path === parentDirectory.trim()}
+                  onPress={() => {
+                    setParentDirectory(path);
+                    void rememberParent(path);
+                  }}
+                  colors={colors}
+                />
+              ))}
+            </View>
+            <TextInput
+              value={parentDirectory}
+              onChangeText={setParentDirectory}
+              onBlur={() => void rememberParent(parentDirectory)}
+              placeholder="父目录，如 D:\\worktrees（留空走默认目录）"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholderTextColor={colors.foregroundMuted}
+              style={themedInputStyle}
+            />
+            {enabled && !parentValid ? (
+              <Text style={{ fontSize: 12, color: colors.statusDanger }}>
+                父目录必须是绝对路径，如 D:\worktrees
+              </Text>
+            ) : null}
+            {enabled ? (
+              <>
+                <TextInput
+                  value={newBranch}
+                  onChangeText={setNewBranch}
+                  placeholder="新分支，如 feature/user-auth（可不填）"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholderTextColor={colors.foregroundMuted}
+                  style={themedInputStyle}
+                />
+                <Text selectable style={{ fontSize: 12, color: colors.foregroundMuted }}>
+                  源分支 {baseLabel}
+                  {preview
+                    ? ` · 目标 ${preview} · 新分支不 track 源分支`
+                    : ` · 目标 ${joinPreview(parentDirectory, `${newWorkspace.project?.name || "repo"}.<自动分支名>`)} · 新分支不填则由 Paseo 自动命名`}
+                </Text>
+              </>
+            ) : (
+              <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>
+                当前走 Paseo 默认目录。选常用目录或输入父目录后，新 worktree 会建在指定位置。
+              </Text>
+            )}
+          </View>
+        </Modal.Content>
+      </Modal>
+    </>
   );
 }

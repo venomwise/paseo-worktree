@@ -19,9 +19,8 @@ export function parseIntent(value: unknown): WorktreeIntent | null {
   if (!parentDirectory || !isAbsolutePathLike(parentDirectory)) {
     throw new Error("Venom Worktree：请选择绝对路径的父目录");
   }
-  if (!newBranch) {
-    throw new Error("Venom Worktree：请填写新分支名");
-  }
+  // newBranch may be empty: Paseo picks the branch name and the server
+  // derives the folder from the branch creation actually uses.
   return {
     enabled: true,
     parentDirectory,

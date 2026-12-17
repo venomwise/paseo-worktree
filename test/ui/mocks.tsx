@@ -19,8 +19,8 @@ export function useNewWorkspace() {
   const host = (globalThis as any).__host;
   return {
     project: { id: "p1", name: "my-app" },
-    baseRef: { type: "branch", name: "refs/remotes/origin/master" },
-    isolation: "worktree",
+    baseRef: host.baseRef ?? { type: "branch", name: "refs/remotes/origin/master" },
+    isolation: host.isolation ?? "worktree",
     branch: null,
     metadata: {},
     host: { id: "h1", label: "windows" },
@@ -56,3 +56,13 @@ export const TextInput = ({ value, onChangeText, onBlur, placeholder, placeholde
     onBlur={() => onBlur?.()}
   />
 );
+
+export const Action = ({ title, onPress }: any) => (
+  <button data-action-badge="true" onClick={() => onPress?.({})}>{title}</button>
+);
+
+export const Modal = ({ title, open, children }: any) =>
+  open ? (
+    <div data-modal={title}>{children}</div>
+  ) : null;
+Modal.Content = ({ children }: any) => <div>{children}</div>;

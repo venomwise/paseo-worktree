@@ -42,8 +42,11 @@ export async function workspaceCreateBefore({ request }: { request: any }) {
 
 function takePending(branch: string): WorktreeIntent | null {
   prune();
-  const exact = pending.findIndex((item) => item.intent.newBranch === branch);
-  const index = exact >= 0 ? exact : pending.length === 1 ? 0 : -1;
+  const exact = pending.findIndex(
+    (item) => item.intent.newBranch !== "" && item.intent.newBranch === branch,
+  );
+  const auto = pending.findIndex((item) => item.intent.newBranch === "");
+  const index = exact >= 0 ? exact : auto >= 0 ? auto : pending.length === 1 ? 0 : -1;
   if (index < 0) return null;
   return pending.splice(index, 1)[0].intent;
 }
@@ -62,25 +65,25 @@ export async function worktreeCreateBefore({ request }: { request: any }) {
     throw new Error(`Venom Worktree：父目录不存在或不是目录：${parent}`);
   }
 
-  const folder = folderNameFromTemplate(
-    intent.folderTemplate,
-    basename(sourceCheckout),
-    intent.newBranch,
-  );
+  const branch = intent.newBranch || String(request.branch ?? "").trim();
+  if (!branch) {
+    throw new Error("Venom Worktree：没有新分支名（插件和 Paseo 都未提供）");
+  }
+  const folder = folderNameFromTemplate(intent.folderTemplate, basename(sourceCheckout), branch);
   const targetPath = join(parent, folder);
   if (existsSync(targetPath)) {
     throw new Error(`Venom Worktree：目标目录已存在：${targetPath}`);
   }
 
-  await gitOrThrow(repoRoot, ["check-ref-format", "--branch", intent.newBranch], "新分支名校验");
+  await gitOrThrow(repoRoot, ["check-ref-format", "--branch", branch], "新分支名校验");
   const existingBranch = await git(repoRoot, [
     "show-ref",
     "--verify",
     "--quiet",
-    `refs/heads/${intent.newBranch}`,
+    `refs/heads/${branch}`,
   ]);
   if (existingBranch.code === 0) {
-    throw new Error(`Venom Worktree：分支已存在，不会重置它：${intent.newBranch}`);
+    throw new Error(`Venom Worktree：分支已存在，不会重置它：${branch}`);
   }
 
   const baseRef = String(request.baseRef ?? "");
@@ -101,11 +104,11 @@ export async function worktreeCreateBefore({ request }: { request: any }) {
     "源分支校验",
   );
 
-  applied.push({ path: targetPath, branch: intent.newBranch, createdAt: Date.now() });
+  applied.push({ path: targetPath, branch, createdAt: Date.now() });
   return {
     ...request,
     kind: "branch-off",
-    branch: intent.newBranch,
+    branch,
     baseRef,
     slug: folder,
     path: targetPath,

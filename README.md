@@ -2,10 +2,10 @@
 
 把 venom 的 `git-worktree` skill 语义嵌进 Paseo 原生 New workspace 流程：
 
-- 选择父目录，文件夹名自动生成：默认 `{repo}.{branch}`，分支里的 `/`、空格等会变成 `-`。
+- 只在新建 worktree（Branch off）时显示一个目录 badge，点开 Modal 选择父目录；本地目录/已存在 worktree/PR checkout 时不显示、不干预。文件夹名自动生成：默认 `{repo}.{branch}`，分支里的 `/`、空格等会变成 `-`。
   例：父目录 `D:\worktrees` + 仓库 `my-app` + 新分支 `feature/user-auth`
   → `D:\worktrees\my-app.feature-user-auth`
-- 源分支仍用 Paseo 原生 Branch off 选择（建议选 `origin/main` 这类远程分支）；新分支在插件字段里填写。
+- 源分支仍用 Paseo 原生 Branch off 选择（建议选 `origin/main` 这类远程分支）；新分支在 Modal 里填写，可不填（Paseo 自动命名，文件夹名按自动分支名生成）。
 - 创建前默认 fetch 源远程分支（可在插件 settings 里关 `fetchRemote`，界面上没有开关）；目标目录已存在、新分支已存在、源分支不存在都会直接报错，不会重置已有分支。
 - 创建后验证新分支没有 upstream；如果 Git/Paseo 配置让它带上了，会先 unset 再放行，验证不过就中止创建。首次推送仍由你自己执行 `git push -u origin <new-branch>`。
 - 常用父目录按 daemon host 分别保存：Windows daemon 和 macOS daemon 各记各的，iOS 只是客户端，看到的是当前连接的那个 daemon 的父目录。
@@ -13,7 +13,7 @@
 ## 状态
 
 原型，已用 `@getpaseo/plugin@0.20.2` 类型做过 typecheck，核心 hook 逻辑有自动化测试（临时 Git 仓库 + bare remote）。
-2026-12-16 已在 Windows daemon 上安装，v0.1.0 的界面有 bug：宿主 Toggle/Combobox 在 New workspace 里渲染成带箭头的行、看不到开关状态，父目录常用列表为空时 Combobox 无项可选、手动输入藏在搜索框里。v0.1.1 改为插件自己的文本输入框（父目录手动输入绝对路径、常用目录点选填入）和可点选的开/关行，实机确认能用但太占地方；v0.1.2 压紧布局：开关改一行小胶囊、父目录与新分支输入框并排、说明压成一行；v0.1.3 砍掉 fetch 界面开关，并把目录开关与目录选择整合：选「默认目录」chip 或清空父目录输入框走原生流程，选常用目录或输入路径即指定目录模式；v0.1.4 接入宿主主题 `theme.colors`（chip/输入框/说明/报错颜色全部跟随用户主题，不指定 fontFamily 跟随宿主字体）；v0.1.5 补齐新分支输入框的主题色（v0.1.4 漏了它，两个输入框现共用同一套主题样式），v0.1.6 新增客户端组件自验证：mock 宿主渲染真实组件，模拟点选/输入并断言 intent 与主题色，交付前先自测。待实机复测。
+2026-12-16 已在 Windows daemon 上安装，v0.1.0 的界面有 bug：宿主 Toggle/Combobox 在 New workspace 里渲染成带箭头的行、看不到开关状态，父目录常用列表为空时 Combobox 无项可选、手动输入藏在搜索框里。v0.1.1 改为插件自己的文本输入框（父目录手动输入绝对路径、常用目录点选填入）和可点选的开/关行，实机确认能用但太占地方；v0.1.2 压紧布局：开关改一行小胶囊、父目录与新分支输入框并排、说明压成一行；v0.1.3 砍掉 fetch 界面开关，并把目录开关与目录选择整合：选「默认目录」chip 或清空父目录输入框走原生流程，选常用目录或输入路径即指定目录模式；v0.1.4 接入宿主主题 `theme.colors`（chip/输入框/说明/报错颜色全部跟随用户主题，不指定 fontFamily 跟随宿主字体）；v0.1.5 补齐新分支输入框的主题色（v0.1.4 漏了它，两个输入框现共用同一套主题样式），v0.1.6 新增客户端组件自验证（mock 宿主渲染真实组件，模拟点选/输入并断言 intent 与主题色）；实机发现桌面端插件项嵌在原生 badge 行、自定义表单拥挤截断，且本地/已存在 worktree 模式不应显示。v0.2.0 改为单个宿主 Action badge + Modal 表单，只在新建 worktree 时显示（本地/已存在/PR 时渲染为空且不强制 isolation），新分支改可选。待实机复测。
 workspace metadata 到 worktree hook 的传递路径仍待实机验证；服务端用一次性 pending intent 按新分支名匹配，10 分钟过期。
 
 ## 安装前注意
@@ -48,7 +48,7 @@ paseo plugin reload venom-worktree
 
 ## 已知限制
 
-- 只支持 Branch off 新建分支；checkout 已有分支/PR 时请选「默认目录」走原生流程。
+- 只支持 Branch off 新建分支；本地目录、已存在 worktree、checkout 已有分支/PR 时插件自动隐藏走原生流程（checkout 已有分支与 Branch off 在插件侧不可区分，仍会显示 badge，选默认目录即可）。
 - 父目录需要手动输入一次绝对路径（之后会记住为常用目录）；还没有原生目录选择器。
 - 文件夹名模板目前固定为 `{repo}.{branch}`，改模板要改 settings 里的 `folderTemplate`。
 - fetch 失败会中止创建（可在插件 settings 里关 `fetchRemote` 后重试）。

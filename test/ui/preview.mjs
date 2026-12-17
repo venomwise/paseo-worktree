@@ -15,11 +15,13 @@ let sections="";
 for (const [name,theme] of [["浅色主题（mock）",LIGHT],["深色主题（mock）",DARK]]) {
   globalThis.__host={favorites:["D:\\worktrees","D:\\projects"],calls:[]};
   const view=renderField(theme); await act(async()=>view.render());
+  const badgeHtml=view.container.innerHTML;
+  await act(async()=>view.container.querySelector("[data-action-badge]").click());
   // type branch to show preview line
   const branch=view.container.querySelectorAll("input")[1];
   const setter=Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,"value").set;
   await act(async()=>{ setter.call(branch,"feature/user-auth"); branch.dispatchEvent(new dom.window.Event("input",{bubbles:true})); });
-  sections+=`<h3 style="font-family:sans-serif">${name}</h3><div style="background:${theme.colors.surface0};padding:16px;border:1px solid #8884;border-radius:12px;max-width:760px">${view.container.innerHTML}</div>`;
+  sections+=`<h3 style="font-family:sans-serif">${name}</h3><div style="background:${theme.colors.surface0};padding:16px;border:1px solid #8884;border-radius:12px;max-width:760px"><div style="font-family:sans-serif;margin-bottom:12px">badge 行里只有一个：${badgeHtml}</div>${view.container.innerHTML}</div>`;
   await act(async()=>view.unmount());
 }
 fs.mkdirSync("preview",{recursive:true});

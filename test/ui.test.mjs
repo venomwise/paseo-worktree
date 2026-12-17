@@ -52,14 +52,14 @@ const rgb = (hex) => {
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
 };
 
-async function mount(theme, favorites) {
-  globalThis.__host = { favorites, calls: [] };
+async function mount(theme, favorites, hostExtra = {}) {
+  globalThis.__host = { favorites, calls: [], ...hostExtra };
   const view = renderField(theme);
   await act(async () => view.render());
   return view;
 }
 const inputs = (c) => [...c.querySelectorAll("input")];
-const chips = (c) => [...c.querySelectorAll("button")];
+const chips = (c) => [...c.querySelectorAll("button[data-selected]")];
 const lastIntent = () =>
   [...globalThis.__host.calls].reverse().find(([name]) => name === "setMetadata")?.[1]?.["venom.worktree"];
 async function type(input, value) {
@@ -73,12 +73,34 @@ async function click(el) {
   await act(async () => el.click());
 }
 
-// 1. No favorites, light theme: default-directory mode, one input, null intent.
+// 0. Local directory / existing worktree (both isolation "local") and PR
+// checkout: plugin renders nothing and sends no intent.
+for (const hostExtra of [
+  { isolation: "local" },
+  { isolation: "worktree", baseRef: { type: "change-request", number: 42 } },
+]) {
+  const { container, unmount } = await mount(LIGHT, ["D:\\worktrees"], hostExtra);
+  assert.equal(container.innerHTML, "", `hidden for ${JSON.stringify(hostExtra)}`);
+  assert.equal(lastIntent(), null, "no intent when hidden");
+  assert.ok(
+    !globalThis.__host.calls.some(([name]) => name === "setIsolation"),
+    "never forces isolation",
+  );
+  await act(async () => unmount());
+}
+
+// 1. New worktree, no favorites, light theme: one badge, form only in modal.
 {
   const { container, unmount } = await mount(LIGHT, []);
-  assert.equal(chips(container)[0].dataset.selected, "true", "默认目录 chip selected");
-  assert.equal(inputs(container).length, 1, "only parent input in default mode");
+  const badge = container.querySelector("[data-action-badge]");
+  assert.ok(badge, "single action badge in the native row");
+  assert.equal(badge.textContent, "默认目录");
+  assert.equal(inputs(container).length, 0, "no form fields outside the modal");
   assert.equal(lastIntent(), null, "native flow sends null intent");
+  await click(badge);
+  assert.ok(container.querySelector("[data-modal]"), "modal opens");
+  assert.equal(chips(container).find((c) => c.textContent.includes("默认目录")).dataset.selected, "true");
+  assert.equal(inputs(container).length, 1, "only parent input in default mode");
 
   // 2. Type a parent path and a branch: specified mode with full intent.
   await type(inputs(container)[0], "D:\\worktrees");
@@ -103,7 +125,7 @@ async function click(el) {
   assert.ok(!container.innerHTML.includes("rgb(76, 154, 255)"), "no hardcoded #4c9aff");
 
   // 3. Back to default directory: branch input hides, intent null again.
-  await click(chips(container)[0]);
+  await click(chips(container).find((c) => c.textContent.includes("默认目录")));
   assert.equal(inputs(container).length, 1);
   assert.equal(lastIntent(), null);
   await act(async () => unmount());
@@ -112,6 +134,10 @@ async function click(el) {
 // 4. Favorite seeded, dark theme: specified mode, accent on selected chip.
 {
   const { container, unmount } = await mount(DARK, ["D:\\worktrees"]);
+  assert.equal(container.querySelector("[data-action-badge]").textContent, "目录 D:\\worktrees");
+  assert.equal(lastIntent().parentDirectory, "D:\\worktrees", "seeded favorite applies without opening modal");
+  assert.equal(lastIntent().newBranch, "", "branch optional");
+  await click(container.querySelector("[data-action-badge]"));
   assert.equal(inputs(container).length, 2, "seeded favorite enables specified mode");
   const fav = chips(container).find((c) => c.textContent.includes("D:\\worktrees"));
   assert.equal(fav.dataset.selected, "true");
@@ -123,6 +149,7 @@ async function click(el) {
 // 5. Relative parent path: themed error.
 {
   const { container, unmount } = await mount(LIGHT, []);
+  await click(container.querySelector("[data-action-badge]"));
   await type(inputs(container)[0], "relative/path");
   const err = [...container.querySelectorAll("span")].find((s) => s.textContent.includes("绝对路径"));
   assert.ok(err, "error shown");

@@ -37,10 +37,8 @@ test("intent: incomplete enabled intent fails closed", () => {
     () => parseIntent({ enabled: true, parentDirectory: "relative", newBranch: "feature/x" }),
     /绝对路径/,
   );
-  assert.throws(
-    () => parseIntent({ enabled: true, parentDirectory: "/tmp", newBranch: "" }),
-    /新分支名/,
-  );
+  // Empty newBranch is allowed: Paseo picks the name, folder derives from it.
+  assert.equal(parseIntent({ enabled: true, parentDirectory: "/tmp", newBranch: "" })?.newBranch, "");
   assert.equal(parseIntent({ enabled: false }), null);
 });
 
@@ -122,6 +120,26 @@ test("hooks: parent directory, fetch, exact branch, upstream removed", async () 
       }),
       /目标目录已存在|分支已存在/,
     );
+    // Auto branch: intent leaves the name to Paseo, folder derives from it.
+    await workspaceCreateBefore({
+      request: {
+        source: { kind: "worktree", cwd: repo, action: "branch-off" },
+        metadata: { "venom.worktree": { ...intent, newBranch: "" } },
+      },
+    });
+    const auto = await worktreeCreateBefore({
+      request: {
+        kind: "branch-off",
+        branch: "auto-branch-1",
+        baseRef: "refs/remotes/origin/main",
+        slug: "whatever",
+        path: join(root, "default", "whatever"),
+        repoRoot: repo,
+        sourceCheckout: repo,
+      },
+    });
+    assert.equal(auto.path, join(parent, "my-app.auto-branch-1"));
+    assert.equal(auto.branch, "auto-branch-1");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
