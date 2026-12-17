@@ -32,9 +32,11 @@ function prune() {
 export async function workspaceCreateBefore({ request }: { request: any }) {
   const intent = parseIntent(request?.metadata?.[METADATA_KEY]);
   if (!intent) return request;
-  if (request?.source?.kind !== "worktree") {
-    throw new Error("Venom Worktree：已启用指定目录，请把 Isolation 选为 New worktree");
-  }
+  // Local directory, existing worktree and checkout flows ignore the
+  // intent instead of being blocked by a stale specified directory.
+  if (request?.source?.kind !== "worktree") return request;
+  const action = request?.source?.action;
+  if (action && action !== "branch-off") return request;
   prune();
   pending.push({ intent, createdAt: Date.now() });
   return request;
@@ -54,9 +56,7 @@ function takePending(branch: string): WorktreeIntent | null {
 export async function worktreeCreateBefore({ request }: { request: any }) {
   const intent = takePending(String(request?.branch ?? ""));
   if (!intent) return undefined;
-  if (request.kind !== "branch-off") {
-    throw new Error("Venom Worktree：指定目录模式只支持从源分支新建分支（Branch off）");
-  }
+  if (request.kind !== "branch-off") return undefined;
 
   const repoRoot = String(request.repoRoot || request.sourceCheckout);
   const sourceCheckout = String(request.sourceCheckout || repoRoot);
