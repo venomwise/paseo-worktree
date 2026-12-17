@@ -163,11 +163,16 @@ for (const hostExtra of [
   assert.equal(lastIntent().parentDirectory, "D:\\Workspace", "cancel discards staged change");
   await click(container.querySelector("[data-action-badge]"));
 
-  // 4. Back to default directory: branch input hides, intent null again.
+  // 4. Back to default directory: branch input stays, intent null, branch applies.
   await click(chips(container).find((c) => c.textContent.includes("默认目录")));
-  assert.equal(inputs(container).length, 1);
+  assert.equal(inputs(container).length, 2, "branch input available in default mode");
+  await type(inputs(container)[1], "fix/default-dir-branch");
   await click(chips(container).find((c) => c.textContent.trim() === "确认"));
-  assert.equal(lastIntent(), null);
+  assert.equal(lastIntent(), null, "default directory sends no intent");
+  assert.ok(
+    globalThis.__host.calls.some(([n, v]) => n === "setBranch" && v === "fix/default-dir-branch"),
+    "custom branch applies in default mode",
+  );
   await act(async () => unmount());
 }
 

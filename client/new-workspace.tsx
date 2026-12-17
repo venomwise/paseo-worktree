@@ -229,7 +229,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
       : null;
     void newWorkspace.setMetadata({ [METADATA_KEY]: intent }).catch(() => undefined);
     if (applicable) {
-      void newWorkspace.setBranch(enabled ? newBranch.trim() || null : null).catch(() => undefined);
+      void newWorkspace.setBranch(newBranch.trim() || null).catch(() => undefined);
     }
     // newWorkspace commands act on current screen state; local fields are the source here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -272,7 +272,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     toast.show(
       draftParent.trim()
         ? `已指定父目录 ${draftParent.trim()}${draftBranch.trim() ? ` · 新分支 ${draftBranch.trim()}` : ""}`
-        : "已切换为默认目录",
+        : `已切换为默认目录${draftBranch.trim() ? ` · 新分支 ${draftBranch.trim()}` : ""}`,
       { variant: "success" },
     );
   }
@@ -468,29 +468,23 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                   父目录必须是绝对路径，如 D:\worktrees
                 </Text>
               ) : null}
-              {draftEnabled ? (
-                <>
-                  <TextInput
-                    value={draftBranch}
-                    onChangeText={setDraftBranch}
-                    placeholder="新分支，如 feature/user-auth（可不填）"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    placeholderTextColor={colors.foregroundMuted}
-                    style={themedInputStyle}
-                  />
-                  <Text selectable style={{ fontSize: 12, color: colors.foregroundMuted }}>
-                    源分支 {baseLabel}（外面原生选择）
-                    {preview
-                      ? ` · 目标 ${preview} · 新分支不 track 源分支`
-                      : ` · 目标 ${joinPreview(draftParent, "<自动分支名>")} · 新分支不填则由 Paseo 自动命名`}
-                  </Text>
-                </>
-              ) : (
-                <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>
-                  当前走 Paseo 默认目录。选一个父目录后，新 worktree 会建在指定位置。
-                </Text>
-              )}
+              <TextInput
+                value={draftBranch}
+                onChangeText={setDraftBranch}
+                placeholder="新分支，如 feature/user-auth（可不填）"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholderTextColor={colors.foregroundMuted}
+                style={themedInputStyle}
+              />
+              <Text selectable style={{ fontSize: 12, color: colors.foregroundMuted }}>
+                源分支 {baseLabel}（外面原生选择）
+                {draftEnabled
+                  ? preview
+                    ? ` · 目标 ${preview} · 新分支不 track 源分支`
+                    : ` · 目标 ${joinPreview(draftParent, "<自动分支名>")} · 新分支不填则由 Paseo 自动命名`
+                  : " · 当前走 Paseo 默认目录，新分支不填则由 Paseo 自动命名"}
+              </Text>
               <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
                 <Pressable
                   accessibilityRole="button"
