@@ -478,6 +478,39 @@ for (const hostExtra of [
   await act(async () => unmount());
 }
 
+
+// 24. Typed custom path: exactly one row selected, preview follows typed path.
+{
+  const { container, unmount } = await mount(LIGHT, [], { lastParent: "" });
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[0], "G:\\typed-selected");
+  await type(inputs(container)[1], "feature/x");
+  const selected = chips(container).filter((c) => c.dataset.selected === "true");
+  assert.equal(selected.length, 1, "exactly one selected row");
+  assert.ok(selected[0].textContent.includes("typed-selected"), "typed row is the selected one");
+  assert.ok(container.textContent.includes("G:\\typed-selected\\feature-x"), "preview follows typed path");
+  await act(async () => unmount());
+}
+
+// 25. Current parent not among candidates still shows as a selected row.
+{
+  const { container, unmount } = await mount(LIGHT, [], { lastParent: "H:\\elsewhere" });
+  await click(container.querySelector("[data-action-badge]"));
+  const row = chips(container).find((c) => c.textContent.includes("H:\\elsewhere"));
+  assert.ok(row, "current parent row present");
+  assert.equal(row.dataset.selected, "true", "current parent row selected");
+  await act(async () => unmount());
+}
+
+// 26. Filtering hides the selected row, but a summary line keeps it visible.
+{
+  const { container, unmount } = await mount(LIGHT, ["D:\\worktrees"], { lastParent: "D:\\worktrees" });
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[0], "zzz-no-match");
+  assert.ok(container.textContent.includes("已选：D:\\worktrees"), "selected summary visible while filtering");
+  await act(async () => unmount());
+}
+
 console.log("ui.test: all assertions passed");
 
 process.exit(0);

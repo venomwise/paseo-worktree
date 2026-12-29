@@ -171,8 +171,10 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const applicable =
     newWorkspace.isolation === "worktree" && newWorkspace.baseRef?.type !== "change-request";
   const enabled = applicable && parentDirectory.trim() !== "";
-  const parentValid = isAbsolutePathLike(draftParent);
-  const draftEnabled = draftParent.trim() !== "";
+  const typedPath = isAbsolutePathLike(query.trim()) ? query.trim() : "";
+  const effectiveDraftParent = typedPath || draftParent;
+  const parentValid = isAbsolutePathLike(effectiveDraftParent);
+  const draftEnabled = effectiveDraftParent.trim() !== "";
 
   useEffect(() => {
     if (settings.status !== "ready") return;
@@ -249,19 +251,29 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     ) {
       return [{ path: custom, label: custom, note: "使用自定义目录" }, ...filtered];
     }
+    if (
+      !custom &&
+      draftParent.trim() &&
+      !candidates.some((c) => directoryKey(c.path) === directoryKey(draftParent))
+    ) {
+      return [
+        { path: draftParent.trim(), label: draftParent.trim(), note: "当前选择" },
+        ...filtered,
+      ];
+    }
     return filtered;
-  }, [candidates, query]);
+  }, [candidates, query, draftParent]);
 
   const preview = useMemo(() => {
     if (!draftEnabled || !draftBranch.trim()) return null;
     try {
       const repoName = newWorkspace.project?.name || "repo";
       const folder = folderNameFromTemplate(folderTemplate, repoName, draftBranch);
-      return joinPreview(draftParent, folder);
+      return joinPreview(effectiveDraftParent, folder);
     } catch {
       return null;
     }
-  }, [draftEnabled, folderTemplate, draftBranch, newWorkspace.project?.name, draftParent]);
+  }, [draftEnabled, folderTemplate, draftBranch, newWorkspace.project?.name, effectiveDraftParent]);
 
   useEffect(() => {
     const intent = enabled
@@ -533,7 +545,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                     <CandidateRow
                       key={entry.path}
                       candidate={{ path: entry.path, label: entry.name, note: "" }}
-                      selected={entry.path === draftParent.trim()}
+                      selected={directoryKey(entry.path) === directoryKey(draftParent)}
                       onPress={() => void openBrowseList(entry.path)}
                       colors={colors}
                     />
@@ -587,6 +599,13 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
               {browseError ? (
                 <Text style={{ fontSize: 12, color: colors.statusDanger }}>{browseError}</Text>
               ) : null}
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="middle"
+                style={{ fontSize: 12, color: colors.foregroundMuted }}
+              >
+                已选：{effectiveDraftParent.trim() || "默认目录"}
+              </Text>
               <ScrollView style={{ maxHeight: 300 }}>
                 <View style={{ gap: 6 }}>
                   {visibleCandidates.length === 0 ? (
@@ -599,9 +618,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                       key={candidate.path || "__default__"}
                       candidate={candidate}
                       selected={
-                        directoryKey(candidate.path) === directoryKey(draftParent) ||
-                        (isAbsolutePathLike(query.trim()) &&
-                          directoryKey(candidate.path) === directoryKey(query))
+                        directoryKey(candidate.path) === directoryKey(effectiveDraftParent)
                       }
                       onPress={() => chooseParent(candidate.path)}
                       colors={colors}
@@ -614,7 +631,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                   父目录必须是绝对路径，如 D:\worktrees
                 </Text>
               ) : null}
-              {draftEnabled && project?.rootPath && directoryKey(draftParent).startsWith(`${directoryKey(project.rootPath)}/`) ? (
+              {draftEnabled && project?.rootPath && directoryKey(effectiveDraftParent).startsWith(`${directoryKey(project.rootPath)}/`) ? (
                 <Text style={{ fontSize: 12, color: colors.statusWarning }}>
                   注意：父目录在项目目录内部，新 worktree 会嵌在仓库里
                 </Text>
@@ -637,7 +654,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                 {draftEnabled
                   ? preview
                     ? ` · 目标 ${preview} · 新分支不 track 源分支`
-                    : ` · 目标 ${joinPreview(draftParent, "<自动分支名>")} · 新分支不填则由 Paseo 自动命名`
+                    : ` · 目标 ${joinPreview(effectiveDraftParent, "<自动分支名>")} · 新分支不填则由 Paseo 自动命名`
                   : " · 当前走 Paseo 默认目录，新分支不填则由 Paseo 自动命名"}
               </Text>
               <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
