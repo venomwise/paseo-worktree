@@ -44,6 +44,7 @@ export function useSettings() {
       folderTemplate: "{branch}",
       fetchRemote: true,
       rememberParent: true,
+      lastParentDirectory: host.lastParent ?? null,
     },
     save: async (values: any) => host.calls.push(["saveSettings", values]),
   };

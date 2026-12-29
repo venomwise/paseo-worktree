@@ -88,7 +88,7 @@ export function worktreeSlug(branch: string): string {
     .replace(/-+/g, "-")
     .replace(/^[-/]+|[-/]+$/g, "")
     .slice(0, 100)
-    .replace(/-+$/, "");
+    .replace(/[-/]+$/, "");
   if (!slug) throw new Error("新分支名无法生成有效的 worktree slug");
   return slug;
 }

@@ -20,6 +20,7 @@ import {
   isAbsolutePathLike,
   joinPreview,
   parentDirectoryOf,
+  slugifyBranch,
 } from "../shared/naming.ts";
 import { listDirectoriesRpc, pickDirectoryNativeRpc } from "../shared/rpc.ts";
 
@@ -142,6 +143,10 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const [confirmPending, setConfirmPending] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const branchConfirmed = useRef(false);
+  const modalOpenRef = useRef(false);
+  const browseSeq = useRef(0);
+  const seededParent = useRef("");
+  const prevProjectId = useRef<string | null>(null);
   const seeded = useRef(false);
 
   const projectId = newWorkspace.project?.id ?? null;
@@ -170,11 +175,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const draftEnabled = draftParent.trim() !== "";
 
   useEffect(() => {
-    if (seeded.current || settings.status !== "ready") return;
-    seeded.current = true;
-    setParentDirectory(
-      settings.values.parentDirectories.find((path) => isAbsolutePathLike(path)) ?? "",
-    );
+    if (settings.status !== "ready") return;
     setFolderTemplate(
       !settings.values.folderTemplate ||
         settings.values.folderTemplate === LEGACY_FOLDER_TEMPLATE
@@ -182,7 +183,36 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
         : settings.values.folderTemplate,
     );
     setFetchRemote(settings.values.fetchRemote);
+    if (seeded.current) return;
+    seeded.current = true;
+    // Last explicit choice wins, including "default directory" ("");
+    // favorites only seed before any choice was ever remembered.
+    const last = settings.values.lastParentDirectory;
+    const initial =
+      last !== null && last !== undefined
+        ? isAbsolutePathLike(last)
+          ? last
+          : ""
+        : (settings.values.parentDirectories.find((path) => isAbsolutePathLike(path)) ?? "");
+    seededParent.current = initial;
+    setParentDirectory(initial);
   }, [settings]);
+
+  // Switching project must not carry a custom branch/parent from the last one.
+  useEffect(() => {
+    if (prevProjectId.current === null) {
+      prevProjectId.current = projectId;
+      return;
+    }
+    if (prevProjectId.current !== projectId) {
+      prevProjectId.current = projectId;
+      branchConfirmed.current = false;
+      setNewBranch("");
+      setParentDirectory(seededParent.current);
+      setModalOpen(false);
+      modalOpenRef.current = false;
+    }
+  }, [projectId]);
 
   const candidates = useMemo<Candidate[]>(() => {
     const seen = new Set<string>();
@@ -252,17 +282,24 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   }, [applicable, enabled, fetchRemote, folderTemplate, newBranch, parentDirectory]);
 
   async function rememberParent(path: string) {
+    if (settings.status !== "ready" || !settings.values.rememberParent) return;
     const chosen = path.trim();
+    const favorites =
+      chosen && isAbsolutePathLike(chosen)
+        ? [chosen, ...settings.values.parentDirectories.filter((item) => directoryKey(item) !== directoryKey(chosen))].slice(0, 8)
+        : settings.values.parentDirectories;
     if (
-      settings.status !== "ready" ||
-      !settings.values.rememberParent ||
-      !isAbsolutePathLike(chosen) ||
-      directoryKey(settings.values.parentDirectories[0] ?? "") === directoryKey(chosen)
+      settings.values.lastParentDirectory === chosen &&
+      favorites === settings.values.parentDirectories
     ) {
       return;
     }
-    const next = [chosen, ...settings.values.parentDirectories.filter((item) => directoryKey(item) !== directoryKey(chosen))].slice(0, 8);
-    await settings.save({ ...settings.values, parentDirectories: next }, settings.revision).catch(() => undefined);
+    await settings
+      .save(
+        { ...settings.values, parentDirectories: favorites, lastParentDirectory: chosen },
+        settings.revision,
+      )
+      .catch(() => undefined);
   }
 
   function chooseParent(path: string) {
@@ -276,6 +313,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     setDraftBranch(newBranch);
     setBrowse(null);
     setQuery("");
+    modalOpenRef.current = true;
     setModalOpen(true);
   }
 
@@ -302,6 +340,17 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
       setConfirmError("分支名不合法：不能含空格、..、~^:?*[\\ 等字符");
       return;
     }
+    if (branch && !slugifyBranch(branch)) {
+      setConfirmError("分支名无法生成文件夹名，请包含字母或数字");
+      return;
+    }
+    const sourceLocal = baseLabel.includes("/")
+      ? baseLabel.split("/").slice(1).join("/")
+      : baseLabel;
+    if (branch && (branch === baseLabel || branch === sourceLocal)) {
+      setConfirmError("新分支不能与源分支相同");
+      return;
+    }
     if (parent) {
       setConfirmPending(true);
       try {
@@ -309,6 +358,17 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
         if (listing.error) {
           setConfirmError(`父目录不存在或无法访问：${parent}`);
           return;
+        }
+        if (branch) {
+          const folder = folderNameFromTemplate(
+            folderTemplate,
+            newWorkspace.project?.name || "repo",
+            branch,
+          );
+          if (listing.entries.some((entry) => directoryKey(entry.name) === directoryKey(folder))) {
+            setConfirmError(`目标目录已存在：${joinPreview(parent, folder)}`);
+            return;
+          }
         }
       } catch {
         // RPC unavailable: let creation surface the real error.
@@ -318,9 +378,23 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     }
     setConfirmError(null);
     branchConfirmed.current = true;
+    // Write intent/branch to the host before reporting success, so sending
+    // the first prompt immediately cannot race ahead of the metadata.
+    try {
+      await newWorkspace.setMetadata({
+        [METADATA_KEY]: parent
+          ? { enabled: true, parentDirectory: parent, newBranch: branch, folderTemplate, fetchRemote }
+          : null,
+      });
+      await newWorkspace.setBranch(branch || null);
+    } catch {
+      setConfirmError("写入 Paseo 失败，请重试");
+      return;
+    }
     setParentDirectory(parent);
     setNewBranch(branch);
     void rememberParent(parent);
+    modalOpenRef.current = false;
     setModalOpen(false);
     setBrowse(null);
     setQuery("");
@@ -333,11 +407,14 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   }
 
   async function openBrowseList(path: string) {
+    const seq = ++browseSeq.current;
     try {
       const listing = await listDirectories({ path });
+      if (seq !== browseSeq.current || !modalOpenRef.current) return;
       setBrowse(listing);
       setBrowseError(listing.error ?? null);
     } catch (error) {
+      if (seq !== browseSeq.current || !modalOpenRef.current) return;
       setBrowseError(error instanceof Error ? error.message : String(error));
     }
   }
@@ -351,6 +428,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     setBrowseError(null);
     try {
       const result = await pickNative({ initialPath: draftParent.trim() });
+      if (!modalOpenRef.current) return;
       if (result.status === "selected" && result.path) {
         chooseParent(result.path);
         return;
@@ -380,7 +458,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
 
   // Badge stays state-only: any directory name makes it squeeze native
   // controls. The full path is one click away in the modal.
-  const badgeTitle = enabled ? "指定目录" : "默认目录";
+  const badgeTitle = `${enabled ? "指定目录" : "默认目录"}${newBranch.trim() ? "·分支" : ""}`;
 
   return (
     <>
@@ -389,6 +467,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
         title="指定 worktree 目录"
         open={modalOpen}
         onOpenChange={(open) => {
+          modalOpenRef.current = open;
           setModalOpen(open);
           if (!open) {
             setBrowse(null);
@@ -474,6 +553,11 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                   value={query}
                   onChangeText={setQuery}
                   placeholder="搜索目录或输入绝对路径"
+                  onSubmitEditing={() => {
+                    const typed = query.trim();
+                    if (isAbsolutePathLike(typed)) chooseParent(typed);
+                    else if (visibleCandidates[0]) chooseParent(visibleCandidates[0].path);
+                  }}
                   autoCapitalize="none"
                   autoCorrect={false}
                   placeholderTextColor={colors.foregroundMuted}
@@ -515,7 +599,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                       key={candidate.path || "__default__"}
                       candidate={candidate}
                       selected={
-                        directoryKey(candidate.path) === directoryKey(draftParent)
+                        directoryKey(candidate.path) === directoryKey(draftParent) ||
+                        (isAbsolutePathLike(query.trim()) &&
+                          directoryKey(candidate.path) === directoryKey(query))
                       }
                       onPress={() => chooseParent(candidate.path)}
                       colors={colors}
@@ -528,6 +614,11 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                   父目录必须是绝对路径，如 D:\worktrees
                 </Text>
               ) : null}
+              {draftEnabled && project?.rootPath && directoryKey(draftParent).startsWith(`${directoryKey(project.rootPath)}/`) ? (
+                <Text style={{ fontSize: 12, color: colors.statusWarning }}>
+                  注意：父目录在项目目录内部，新 worktree 会嵌在仓库里
+                </Text>
+              ) : null}
               {confirmError ? (
                 <Text style={{ fontSize: 12, color: colors.statusDanger }}>{confirmError}</Text>
               ) : null}
@@ -535,6 +626,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                 value={draftBranch}
                 onChangeText={setDraftBranch}
                 placeholder="新分支，如 feature/user-auth（可不填）"
+                onSubmitEditing={() => void confirmModal()}
                 autoCapitalize="none"
                 autoCorrect={false}
                 placeholderTextColor={colors.foregroundMuted}
@@ -552,6 +644,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
+                    modalOpenRef.current = false;
                     setModalOpen(false);
                     setBrowse(null);
                     setQuery("");

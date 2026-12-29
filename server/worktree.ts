@@ -54,9 +54,10 @@ function takePending(branch: string): WorktreeIntent | null {
 }
 
 export async function worktreeCreateBefore({ request }: { request: any }) {
+  // A checkout must not consume a pending branch-off intent.
+  if (request.kind !== "branch-off") return undefined;
   const intent = takePending(String(request?.branch ?? ""));
   if (!intent) return undefined;
-  if (request.kind !== "branch-off") return undefined;
 
   const repoRoot = String(request.repoRoot || request.sourceCheckout);
   const sourceCheckout = String(request.sourceCheckout || repoRoot);
@@ -122,8 +123,10 @@ async function upstreamValue(cwd: string, branch: string, key: "remote" | "merge
 
 export async function worktreeCreateAfter({ worktree }: { worktree: any }) {
   prune();
+  const norm = (value: unknown) =>
+    String(value ?? "").replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
   const index = applied.findIndex(
-    (item) => item.path === worktree.path && item.branch === worktree.branch,
+    (item) => norm(item.path) === norm(worktree.path) && item.branch === worktree.branch,
   );
   if (index < 0) return;
   applied.splice(index, 1);

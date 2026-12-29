@@ -13,5 +13,6 @@ export const worktreeSettings = defineSettings({
     folderTemplate: z.string().default(DEFAULT_FOLDER_TEMPLATE),
     fetchRemote: z.boolean().default(true),
     rememberParent: z.boolean().default(true),
+    lastParentDirectory: z.string().nullable().default(null),
   }),
 });

@@ -430,6 +430,54 @@ for (const hostExtra of [
   await act(async () => unmount());
 }
 
+
+// 20. Last choice was default directory: favorite must not re-enable specified mode.
+{
+  const { container, unmount } = await mount(LIGHT, ["D:\\worktrees"], { lastParent: "" });
+  assert.equal(container.querySelector("[data-action-badge]").textContent, "默认目录");
+  assert.equal(lastIntent(), null);
+  await act(async () => unmount());
+}
+
+// 21. Custom branch is visible on the badge even in default-directory mode.
+{
+  const { container, unmount } = await mount(LIGHT, [], { lastParent: "" });
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[1], "feature/visible");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.ok(
+    container.querySelector("[data-action-badge]").textContent.includes("分支"),
+    "badge marks custom branch",
+  );
+  await act(async () => unmount());
+}
+
+// 22. Branch equal to source branch blocks confirm.
+{
+  const { container, unmount } = await mount(LIGHT, [], { lastParent: "" });
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[1], "master");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.ok(container.querySelector("[data-modal]"), "modal stays open");
+  assert.ok(container.textContent.includes("源分支相同"), "same-branch error shown");
+  await act(async () => unmount());
+}
+
+// 23. Confirm writes intent before reporting success (metadata call precedes toast).
+{
+  const { container, unmount } = await mount(LIGHT, [], { lastParent: "" });
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[0], "G:\\awaited");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  const calls = globalThis.__host.calls;
+  const intentAt = calls.findIndex(
+    ([n, v]) => n === "setMetadata" && JSON.stringify(v).includes("awaited"),
+  );
+  const toastAt = calls.findIndex(([n]) => n === "toast");
+  assert.ok(intentAt >= 0 && intentAt < toastAt, "intent written before toast");
+  await act(async () => unmount());
+}
+
 console.log("ui.test: all assertions passed");
 
 process.exit(0);

@@ -9,6 +9,7 @@ import {
   isAbsolutePathLike,
   joinPreview,
   remoteFromBaseRef,
+  worktreeSlug,
 } from "../shared/naming.ts";
 import { parseIntent } from "../shared/intent-core.ts";
 import {
@@ -190,10 +191,15 @@ test("pickDirectoryNative is unsupported on linux", async () => {
   assert.equal(result.path, null);
 });
 
-import { worktreeSlug } from "../shared/naming.ts";
 
 test("worktreeSlug satisfies host slug rules for dotted/uppercase branches", () => {
   assert.equal(worktreeSlug("Feature/User.Auth_v2"), "feature/user-auth-v2");
   assert.equal(worktreeSlug("fix--double..dots"), "fix-double-dots");
   assert.match(worktreeSlug("Release/2026.12"), /^[a-z0-9-/]+$/);
+});
+
+test("slug: truncation never leaves trailing slash or hyphen", () => {
+  const branch = `${"a".repeat(99)}/b`;
+  assert.ok(!/[-/]$/.test(worktreeSlug(branch)));
+  assert.ok(worktreeSlug(branch).length <= 100);
 });
