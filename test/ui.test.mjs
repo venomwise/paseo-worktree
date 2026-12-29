@@ -282,6 +282,154 @@ for (const hostExtra of [
   await act(async () => unmount());
 }
 
+
+// 9. Typed absolute path + 确认 without clicking the custom candidate applies it.
+{
+  const { container, unmount } = await mount(LIGHT, []);
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[0], "G:\\typed-direct");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.equal(lastIntent()?.parentDirectory, "G:\\typed-direct", "typed path applies on confirm");
+  await act(async () => unmount());
+}
+
+// 10. Invalid branch name blocks confirm, modal stays open with error.
+{
+  const { container, unmount } = await mount(LIGHT, []);
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[1], "feature/bad name..x");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.ok(container.querySelector("[data-modal]"), "modal stays open on invalid branch");
+  assert.ok(container.textContent.includes("分支名不合法"), "branch error shown");
+  assert.ok(
+    !globalThis.__host.calls.some(([n, v]) => n === "setBranch" && v === "feature/bad name..x"),
+    "invalid branch never sent",
+  );
+  await act(async () => unmount());
+}
+
+// 11. Search with no matches shows an empty state, not a blank list.
+{
+  const { container, unmount } = await mount(LIGHT, []);
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[0], "zzz-no-match");
+  assert.ok(container.textContent.includes("没有匹配"), "empty search state shown");
+  await act(async () => unmount());
+}
+
+// 12. Nonexistent parent directory blocks confirm via server check.
+{
+  const { container, unmount } = await mount(LIGHT, [], {
+    rpc: {
+      "venom-worktree.list-directories": async ({ path }) => ({
+        path, parent: null, entries: [], error: "ENOENT: no such directory",
+      }),
+    },
+  });
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[0], "G:\\does-not-exist");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.ok(container.querySelector("[data-modal]"), "modal stays open for missing directory");
+  assert.ok(container.textContent.includes("不存在或无法访问"), "missing directory error shown");
+  assert.equal(lastIntent(), null, "missing directory never applied");
+  await act(async () => unmount());
+}
+
+// 13. Browse listing error: cannot select the broken directory.
+{
+  const { container, unmount } = await mount(LIGHT, ["D:\\gone"], {
+    rpc: {
+      "venom-worktree.pick-directory-native": async () => ({ status: "unsupported", path: null }),
+      "venom-worktree.list-directories": async ({ path }) => ({
+        path, parent: "D:\\", entries: [], error: "ENOENT",
+      }),
+    },
+  });
+  await click(container.querySelector("[data-action-badge]"));
+  await click(chips(container).find((c) => c.textContent.trim() === "Browse"));
+  assert.ok(container.textContent.includes("ENOENT"), "browse error shown");
+  assert.ok(
+    !chips(container).find((c) => c.textContent.trim() === "选择此目录"),
+    "no select button for broken directory",
+  );
+  await act(async () => unmount());
+}
+
+// 14. Relative favorite in settings is not seeded as an enabled intent.
+{
+  const { container, unmount } = await mount(LIGHT, ["relative/path"]);
+  assert.equal(container.querySelector("[data-action-badge]").textContent, "默认目录");
+  assert.equal(lastIntent(), null, "relative favorite ignored");
+  await act(async () => unmount());
+}
+
+
+// 15. Cancel discards draft; reopening shows committed selection again.
+{
+  const { container, unmount } = await mount(LIGHT, ["D:\\worktrees"]);
+  await click(container.querySelector("[data-action-badge]"));
+  await click(chips(container).find((c) => c.textContent.includes("默认目录")));
+  await type(inputs(container)[1], "feature/discarded");
+  await click(chips(container).find((c) => c.textContent.trim() === "取消"));
+  await click(container.querySelector("[data-action-badge]"));
+  assert.equal(
+    chips(container).find((c) => c.textContent.includes("D:\\worktrees")).dataset.selected,
+    "true",
+    "reopen shows committed parent",
+  );
+  assert.equal(inputs(container)[1].value, "", "reopen discards draft branch");
+  await act(async () => unmount());
+}
+
+// 16. Search filter text on confirm keeps the staged selection.
+{
+  const { container, unmount } = await mount(LIGHT, ["D:\\worktrees"]);
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[0], "work");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.equal(lastIntent()?.parentDirectory, "D:\\worktrees", "filter text is not a path choice");
+  await act(async () => unmount());
+}
+
+// 17. Typed relative path blocks confirm.
+{
+  const { container, unmount } = await mount(LIGHT, []);
+  await click(container.querySelector("[data-action-badge]"));
+  await type(inputs(container)[0], "relative/path");
+  await click(chips(container).find((c) => c.textContent.trim() === "确认"));
+  assert.ok(container.querySelector("[data-modal]"), "modal stays open for relative path");
+  assert.ok(container.textContent.includes("绝对路径"), "relative path error shown");
+  await act(async () => unmount());
+}
+
+// 18. Trailing-slash / case variants dedupe and select as one candidate.
+{
+  const { container, unmount } = await mount(LIGHT, ["d:\\WORKTREES\\"], {
+    workspaces: [
+      { projectId: "p1", kind: "worktree", directory: "D:\\worktrees\\app.x", ref: { id: "w1" } },
+    ],
+    projects: [{ ref: { id: "p1" }, rootPath: "D:\\src\\my-app" }],
+  });
+  await click(container.querySelector("[data-action-badge]"));
+  const matches = chips(container).filter((c) => c.textContent.toLowerCase().includes("worktrees"));
+  assert.equal(matches.length, 1, "case/trailing-slash variants deduped");
+  assert.equal(matches[0].dataset.selected, "true", "seeded variant shows selected");
+  await act(async () => unmount());
+}
+
+// 19. Long candidate paths render single-line (ellipsized), note not squeezed.
+{
+  const { container, unmount } = await mount(LIGHT, [
+    "D:\\Workspace\\catbox-worktree\\ubtechinc-user-service-v2",
+  ]);
+  await click(container.querySelector("[data-action-badge]"));
+  const label = [...container.querySelectorAll("span")].find((el) =>
+    el.textContent.includes("ubtechinc-user-service-v2"),
+  );
+  assert.equal(label.dataset.lines, "1", "candidate label single line");
+  await act(async () => unmount());
+}
+
 console.log("ui.test: all assertions passed");
 
 process.exit(0);

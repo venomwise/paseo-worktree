@@ -14,6 +14,8 @@ import { METADATA_KEY, worktreeSettings } from "../shared/intent.ts";
 import {
   DEFAULT_FOLDER_TEMPLATE,
   LEGACY_FOLDER_TEMPLATE,
+  directoryKey,
+  isValidBranchName,
   folderNameFromTemplate,
   isAbsolutePathLike,
   joinPreview,
@@ -94,10 +96,19 @@ function CandidateRow({
       }}
     >
       <Text style={{ fontSize: 13, color: colors.accent }}>{selected ? "✓" : " "}</Text>
-      <Text selectable style={{ flex: 1, fontSize: 13, color: colors.foreground }}>
+      <Text
+        selectable
+        numberOfLines={1}
+        ellipsizeMode="middle"
+        style={{ flex: 1, fontSize: 13, color: colors.foreground }}
+      >
         {candidate.label}
       </Text>
-      <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>{candidate.note}</Text>
+      {candidate.note ? (
+        <Text numberOfLines={1} style={{ fontSize: 12, color: colors.foregroundMuted }}>
+          {candidate.note}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -128,6 +139,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   const [draftParent, setDraftParent] = useState("");
   const [draftBranch, setDraftBranch] = useState("");
   const [browsePending, setBrowsePending] = useState(false);
+  const [confirmPending, setConfirmPending] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const branchConfirmed = useRef(false);
   const seeded = useRef(false);
 
   const projectId = newWorkspace.project?.id ?? null;
@@ -158,7 +172,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   useEffect(() => {
     if (seeded.current || settings.status !== "ready") return;
     seeded.current = true;
-    setParentDirectory(settings.values.parentDirectories[0] ?? "");
+    setParentDirectory(
+      settings.values.parentDirectories.find((path) => isAbsolutePathLike(path)) ?? "",
+    );
     setFolderTemplate(
       !settings.values.folderTemplate ||
         settings.values.folderTemplate === LEGACY_FOLDER_TEMPLATE
@@ -172,7 +188,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     const seen = new Set<string>();
     const list: Candidate[] = [];
     const push = (path: string, note: string) => {
-      const key = path.toLowerCase();
+      const key = directoryKey(path);
       if (seen.has(key)) return;
       seen.add(key);
       list.push({ path, label: path || "默认目录", note });
@@ -199,7 +215,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     if (
       custom &&
       isAbsolutePathLike(custom) &&
-      !candidates.some((c) => c.path.toLowerCase() === custom.toLowerCase())
+      !candidates.some((c) => directoryKey(c.path) === directoryKey(custom))
     ) {
       return [{ path: custom, label: custom, note: "使用自定义目录" }, ...filtered];
     }
@@ -228,7 +244,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
         }
       : null;
     void newWorkspace.setMetadata({ [METADATA_KEY]: intent }).catch(() => undefined);
-    if (applicable) {
+    if (applicable && branchConfirmed.current) {
       void newWorkspace.setBranch(newBranch.trim() || null).catch(() => undefined);
     }
     // newWorkspace commands act on current screen state; local fields are the source here.
@@ -241,11 +257,11 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
       settings.status !== "ready" ||
       !settings.values.rememberParent ||
       !isAbsolutePathLike(chosen) ||
-      settings.values.parentDirectories[0] === chosen
+      directoryKey(settings.values.parentDirectories[0] ?? "") === directoryKey(chosen)
     ) {
       return;
     }
-    const next = [chosen, ...settings.values.parentDirectories.filter((item) => item !== chosen)].slice(0, 8);
+    const next = [chosen, ...settings.values.parentDirectories.filter((item) => directoryKey(item) !== directoryKey(chosen))].slice(0, 8);
     await settings.save({ ...settings.values, parentDirectories: next }, settings.revision).catch(() => undefined);
   }
 
@@ -255,6 +271,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
   }
 
   function openModal() {
+    setConfirmError(null);
     setDraftParent(parentDirectory);
     setDraftBranch(newBranch);
     setBrowse(null);
@@ -262,17 +279,55 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
     setModalOpen(true);
   }
 
-  function confirmModal() {
-    setParentDirectory(draftParent);
-    setNewBranch(draftBranch);
-    void rememberParent(draftParent);
+  async function confirmModal() {
+    if (confirmPending || browsePending) return;
+    // A typed absolute path in the search box counts as the choice even
+    // without clicking the custom candidate row.
+    const typed = query.trim();
+    const parent = (typed && isAbsolutePathLike(typed) ? typed : draftParent).trim();
+    const branch = draftBranch.trim();
+    if (typed && !isAbsolutePathLike(typed) && directoryKey(typed) !== directoryKey(draftParent)) {
+      // Search text that is neither a path nor the current selection is a
+      // filter, not a choice; only block when it looks like a path attempt.
+      if (/[\\/]/.test(typed)) {
+        setConfirmError("父目录必须是绝对路径，如 D:\\worktrees");
+        return;
+      }
+    }
+    if (parent && !isAbsolutePathLike(parent)) {
+      setConfirmError("父目录必须是绝对路径，如 D:\\worktrees");
+      return;
+    }
+    if (branch && !isValidBranchName(branch)) {
+      setConfirmError("分支名不合法：不能含空格、..、~^:?*[\\ 等字符");
+      return;
+    }
+    if (parent) {
+      setConfirmPending(true);
+      try {
+        const listing = await listDirectories({ path: parent });
+        if (listing.error) {
+          setConfirmError(`父目录不存在或无法访问：${parent}`);
+          return;
+        }
+      } catch {
+        // RPC unavailable: let creation surface the real error.
+      } finally {
+        setConfirmPending(false);
+      }
+    }
+    setConfirmError(null);
+    branchConfirmed.current = true;
+    setParentDirectory(parent);
+    setNewBranch(branch);
+    void rememberParent(parent);
     setModalOpen(false);
     setBrowse(null);
     setQuery("");
     toast.show(
-      draftParent.trim()
-        ? `已指定父目录 ${draftParent.trim()}${draftBranch.trim() ? ` · 新分支 ${draftBranch.trim()}` : ""}`
-        : `已切换为默认目录${draftBranch.trim() ? ` · 新分支 ${draftBranch.trim()}` : ""}`,
+      parent
+        ? `已指定父目录 ${parent}${branch ? ` · 新分支 ${branch}` : ""}`
+        : `已切换为默认目录${branch ? ` · 新分支 ${branch}` : ""}`,
       { variant: "success" },
     );
   }
@@ -359,10 +414,10 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                 >
                   <Text style={{ fontSize: 13, color: colors.foreground }}>← 返回</Text>
                 </Pressable>
-                <Text selectable style={{ flex: 1, fontSize: 13, color: colors.foreground }}>
+                <Text selectable numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, fontSize: 13, color: colors.foreground }}>
                   {browse.path || "选择盘符"}
                 </Text>
-                {browse.path ? (
+                {browse.path && !browseError ? (
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
@@ -398,7 +453,7 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                   {browse.entries.map((entry) => (
                     <CandidateRow
                       key={entry.path}
-                      candidate={{ path: entry.path, label: entry.name, note: entry.path }}
+                      candidate={{ path: entry.path, label: entry.name, note: "" }}
                       selected={entry.path === draftParent.trim()}
                       onPress={() => void openBrowseList(entry.path)}
                       colors={colors}
@@ -450,12 +505,17 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
               ) : null}
               <ScrollView style={{ maxHeight: 300 }}>
                 <View style={{ gap: 6 }}>
+                  {visibleCandidates.length === 0 ? (
+                    <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>
+                      没有匹配的目录，可输入绝对路径或点 Browse 选择
+                    </Text>
+                  ) : null}
                   {visibleCandidates.map((candidate) => (
                     <CandidateRow
                       key={candidate.path || "__default__"}
                       candidate={candidate}
                       selected={
-                        candidate.path.toLowerCase() === draftParent.trim().toLowerCase()
+                        directoryKey(candidate.path) === directoryKey(draftParent)
                       }
                       onPress={() => chooseParent(candidate.path)}
                       colors={colors}
@@ -467,6 +527,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                 <Text style={{ fontSize: 12, color: colors.statusDanger }}>
                   父目录必须是绝对路径，如 D:\worktrees
                 </Text>
+              ) : null}
+              {confirmError ? (
+                <Text style={{ fontSize: 12, color: colors.statusDanger }}>{confirmError}</Text>
               ) : null}
               <TextInput
                 value={draftBranch}
@@ -506,7 +569,9 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={confirmModal}
+                  accessibilityState={{ disabled: confirmPending || browsePending }}
+                  disabled={confirmPending || browsePending}
+                  onPress={() => void confirmModal()}
                   style={{
                     borderWidth: 1,
                     borderColor: colors.accent,
@@ -514,9 +579,12 @@ export function VenomWorktreeField(props: PluginNewWorkspaceItemProps) {
                     paddingHorizontal: 16,
                     paddingVertical: 7,
                     backgroundColor: colors.accent,
+                    opacity: confirmPending || browsePending ? 0.5 : 1,
                   }}
                 >
-                  <Text style={{ fontSize: 13, color: colors.accentForeground }}>确认</Text>
+                  <Text style={{ fontSize: 13, color: colors.accentForeground }}>
+                    {confirmPending ? "校验中…" : "确认"}
+                  </Text>
                 </Pressable>
               </View>
             </View>

@@ -4,10 +4,13 @@
 import React from "react";
 
 export const View = ({ children, style }: any) => <div style={style}>{children}</div>;
-export const Text = ({ children, style }: any) => <span style={style}>{children}</span>;
-export const Pressable = ({ children, style, onPress, accessibilityState }: any) => (
+export const Text = ({ children, style, numberOfLines }: any) => (
+  <span style={style} data-lines={numberOfLines ?? ""}>{children}</span>
+);
+export const Pressable = ({ children, style, onPress, accessibilityState, disabled }: any) => (
   <button
     style={style}
+    disabled={disabled}
     data-selected={accessibilityState?.selected ? "true" : "false"}
     onClick={() => onPress?.()}
   >
@@ -99,6 +102,9 @@ export function useRpc(contract: any) {
   return async (input: any) => {
     host.calls.push(["rpc", contract.name, input]);
     const handler = host.rpc?.[contract.name];
+    if (!handler && contract.name === "venom-worktree.list-directories") {
+      return { path: input.path, parent: null, entries: [] };
+    }
     if (!handler) throw new Error(`no mock rpc for ${contract.name}`);
     return handler(input);
   };

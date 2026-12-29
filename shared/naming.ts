@@ -92,3 +92,19 @@ export function worktreeSlug(branch: string): string {
   if (!slug) throw new Error("新分支名无法生成有效的 worktree slug");
   return slug;
 }
+
+/** Conservative git branch-name check for UI validation. */
+export function isValidBranchName(branch: string): boolean {
+  const name = branch.trim();
+  if (!name || name.length > 200) return false;
+  if (/[\s~^:?*[\\]/.test(name)) return false;
+  if (name.includes("..") || name.includes("@{") || name === "@") return false;
+  if (name.startsWith("-") || name.startsWith("/") || name.endsWith("/") || name.endsWith(".")) return false;
+  if (name.split("/").some((part) => !part || part.startsWith(".") || part.endsWith(".lock"))) return false;
+  return true;
+}
+
+/** Comparison key for directory paths: case-insensitive, no trailing slash. */
+export function directoryKey(path: string): string {
+  return path.trim().replace(/[\\/]+$/, "").toLowerCase();
+}
